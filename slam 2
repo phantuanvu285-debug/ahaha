@@ -44,7 +44,7 @@ local EquipBestPending = false
 -- WATCHDOG / RECOVERY
 local RecoveryGeneration = 0
 local MainHeartbeat = os.clock()
-local RecoveryTimeout = 18
+local RecoveryTimeout = 22
 local LastRecoveryAt = 0
 
 local SelectedZones = {}
@@ -805,7 +805,6 @@ local success = pcall(function()
 end)
 
 task.wait(0.15)
-MainHeartbeat = os.clock()
 character = getCharacter()
 root = getHRP()
 
@@ -814,7 +813,9 @@ if root and root.Parent then
     clearVelocity(root)
 end
 
+-- A worker from an older recovery generation must not refresh the watchdog.
 if generation ~= RecoveryGeneration then return false end
+MainHeartbeat = os.clock()
 if not success or not root then return false end
 return (root.Position-destination.Position).Magnitude <= 30
 
@@ -1034,8 +1035,8 @@ local success, collected = pcall(function()
     )
 
     for attempt = 1,4 do
-         MainHeartbeat = os.clock()
          if workerGeneration ~= RecoveryGeneration then return false end
+         MainHeartbeat = os.clock()
         if not Running or not AutoCollect then
             return false
         end
@@ -1052,8 +1053,8 @@ local success, collected = pcall(function()
 
         if not prompt or not prompt.Parent then
             task.wait(0.15)
-            MainHeartbeat = os.clock()
             if workerGeneration ~= RecoveryGeneration then return false end
+            MainHeartbeat = os.clock()
 
             if not target.Pet.Parent then
                 return true
@@ -1061,8 +1062,8 @@ local success, collected = pcall(function()
         else
             if not prompt.Enabled then
                 task.wait(0.15)
-                MainHeartbeat = os.clock()
                 if workerGeneration ~= RecoveryGeneration then return false end
+                MainHeartbeat = os.clock()
 
                 if not prompt.Parent or not prompt.Enabled then
                     return true
@@ -1100,8 +1101,8 @@ local success, collected = pcall(function()
 
             repeat
                 task.wait(0.1)
-                MainHeartbeat = os.clock()
                 if workerGeneration ~= RecoveryGeneration then return false end
+                MainHeartbeat = os.clock()
 
                 if not target.Pet.Parent then
                     confirmed = true
@@ -1124,8 +1125,8 @@ local success, collected = pcall(function()
         end
 
         task.wait(0.2)
-        MainHeartbeat = os.clock()
         if workerGeneration ~= RecoveryGeneration then return false end
+        MainHeartbeat = os.clock()
     end
 
     return false
@@ -1219,6 +1220,7 @@ local function stageZone(zoneName)
  return false
  end
 
+ if workerGeneration ~= RecoveryGeneration then return false end
 
 local eggs = getZoneEggFolder(zoneName)
 
@@ -1251,13 +1253,17 @@ if not safeTeleport(CFrame.new(position)) then
     setStatus("Teleport failed "..zoneName)
     return false
 end
+if workerGeneration ~= RecoveryGeneration then return false end
 
 requestArea(position)
+if workerGeneration ~= RecoveryGeneration then return false end
 
 local start = os.clock()
 
 repeat
     task.wait(0.15)
+    if workerGeneration ~= RecoveryGeneration then return false end
+    MainHeartbeat = os.clock()
 
     if hasCollectTarget() then
         setStatus("Pet Detected - Collect Priority")
@@ -1272,7 +1278,9 @@ repeat
     end
 
 until os.clock()-start >= 8 or not Running or not AutoBreak
+    or workerGeneration ~= RecoveryGeneration
 
+if workerGeneration ~= RecoveryGeneration then return false end
 return false
 
 
