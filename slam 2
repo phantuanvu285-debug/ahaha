@@ -5,7 +5,7 @@
  -- REMOVE: PEN / PROGRESSION / VISUALS
  -- OUTPUT: PRINT/WARN SILENCED
  -- FIX: STEALPROMPT NESTED INSIDE STEALPOINT
- -- PRIORITY: CHICKEN > SHARD > TITANIC > EQUIP BEST > NORMAL BREAK
+ -- PRIORITY: CHICKEN > EQUIP BEST > NORMAL BREAK
  -- NORMAL EGG: HIGHEST HP FIRST, NEAREST IF HP TIED
  -- CONFIG VERSION 10
  --========================================================
@@ -25,17 +25,14 @@ local Running = true
  local AutoBreak = false
  local AutoCollect = false
  local AutoEquipBest = false
- local AutoCollectShard = false
- local PriorityTitanic = false
-
+ 
 local AutoCollectByMoney = false
  local MoneyThresholdText = "100B"
  local MoneyThresholdValue = 100000000000
 
 local CollectBusy = false
  local BreakBusy = false
- local ShardBusy = false
- local CollectRequested = false
+  local CollectRequested = false
 
 local AutoLoadConfig = true
 
@@ -156,12 +153,10 @@ end
 
 local function getConfig()
  return {
- Version = 10,
+ Version = 11,
  AutoBreak = AutoBreak,
  AutoCollect = AutoCollect,
  AutoEquipBest = AutoEquipBest,
- AutoCollectShard = AutoCollectShard,
- PriorityTitanic = PriorityTitanic,
  AutoLoadConfig = AutoLoadConfig,
  AutoCollectByMoney = AutoCollectByMoney,
  MoneyThresholdText = MoneyThresholdText,
@@ -216,8 +211,6 @@ end
 AutoBreak = data.AutoBreak == true
 AutoCollect = data.AutoCollect == true
 AutoEquipBest = data.AutoEquipBest == true
-AutoCollectShard = data.AutoCollectShard == true
-PriorityTitanic = data.PriorityTitanic == true
 AutoCollectByMoney = data.AutoCollectByMoney == true
 
 if type(data.MoneyThresholdText) == "string" then
@@ -698,9 +691,6 @@ local MoneyInput = Instance.new("TextBox")
 local MoneyHint = label(CollectPanel,"K / M / B / T / Qa / Qi",UDim2.new(1,-20,0,15),UDim2.fromOffset(12,141),9,Color3.fromRGB(130,130,140))
  local refreshCollectRarities = multi(CollectPanel,"Rarities",158,RarityOptions,CollectRarities)
 
-local EventPanel = panel(FarmPage,"✧  Event Collection",UDim2.fromOffset(307,318),UDim2.fromOffset(283,105))
- local ShardButton,SetShardVisual = makeToggle(EventPanel,"Auto Collect Shard",39)
- local TitanicButton,SetTitanicVisual = makeToggle(EventPanel,"Priority Titanic - Zone11",66)
 
 -- SETTINGS
 
@@ -955,49 +945,6 @@ return false
 end
 
 --========================================================
- -- SHARD
- --========================================================
-
-local function getShardFolder()
- return workspace:FindFirstChild("ShardDrops")
- end
-
-local function getShardCount()
- return tonumber(Player:GetAttribute("Shards")) or 0
- end
-
-local function findShard()
- if not AutoCollectShard then return nil end
-
-
-local folder = getShardFolder()
-local hrp = getHRP()
-if not folder or not hrp then return nil end
-
-local nearest
-local nearestDistance = math.huge
-
-for _,obj in ipairs(folder:GetChildren()) do
-    if obj:IsA("BasePart") and obj.Name == "Shard" then
-        local distance = (hrp.Position-obj.Position).Magnitude
-        if distance < nearestDistance then
-            nearestDistance = distance
-            nearest = obj
-        end
-    end
-end
-
-return nearest
-
-
-
-end
-
-local function hasShardTarget()
- return AutoCollectShard and findShard() ~= nil
- end
-
---========================================================
  -- EQUIP BEST
  --========================================================
 
@@ -1035,9 +982,8 @@ end
 
 local function processEquipBest()
  if not AutoEquipBest or not EquipBestPending or EquipBestBusy
- or CollectBusy or ShardBusy then return false end
+ or CollectBusy then return false end
  if AutoCollect and findChicken() then return false end
- if AutoCollectShard and findShard() then return false end
  if os.clock()-LastCollectedAt < EquipBestQuietTime then return false end
 
  EquipBestBusy = true
@@ -1220,73 +1166,6 @@ return collected
 end
 
 --========================================================
- -- COLLECT SHARD
- --========================================================
-
-local function collectShard()
- if not AutoCollectShard or ShardBusy or CollectBusy or hasCollectTarget() then
-     return false
- end
- local shard = findShard()
- if not shard or not shard.Parent then return false end
-
- ShardBusy = true
- local workerGeneration = RecoveryGeneration
- local increased = false
- local success, err = pcall(function()
-     local beforeCount = getShardCount()
-     local previousCFrame
-     local root = getHRP()
-     if root then previousCFrame = root.CFrame end
-     setStatus("Going To Shard")
-     requestArea(shard.Position)
-     if workerGeneration ~= RecoveryGeneration then return end
-
-     if shard.Parent then
-         local targetPosition = shard.Position+Vector3.new(0,2,0)
-         if safeTeleport(CFrame.new(targetPosition)) then
-             if workerGeneration ~= RecoveryGeneration then return end
-             setStatus("Collecting Shard")
-             local start = os.clock()
-             repeat
-                 task.wait(0.1)
-                 MainHeartbeat = os.clock()
-                 if workerGeneration ~= RecoveryGeneration then return end
-                 local currentCount = getShardCount()
-                 if currentCount >= beforeCount+1 then
-                     increased = true
-                     break
-                 end
-                 if not shard.Parent then break end
-             until os.clock()-start >= 3 or not Running or not AutoCollectShard
-         end
-     end
-
-     local afterCount = getShardCount()
-     if afterCount >= beforeCount+1 then increased = true end
-     if increased then
-         setStatus("Shard Collected +"..tostring(afterCount-beforeCount))
-     else
-         setStatus("Shard Not Confirmed")
-     end
-     if previousCFrame and Running and workerGeneration == RecoveryGeneration then
-         task.wait(0.1)
-         MainHeartbeat = os.clock()
-         safeTeleport(previousCFrame)
-     end
- end)
-
- if workerGeneration ~= RecoveryGeneration then return false end
- ShardBusy = false
- if not success then
-     warn("[Alexandria] Shard error:",err)
-     setStatus("Shard Error - Retrying")
-     return false
- end
- return increased
-end
-
---========================================================
  -- ZONE HELPERS
  --========================================================
 
@@ -1336,7 +1215,7 @@ end
 
 local function stageZone(zoneName)
  local workerGeneration = RecoveryGeneration
- if not AutoBreak or hasCollectTarget() or hasShardTarget() then
+ if not AutoBreak or hasCollectTarget() then
  return false
  end
 
@@ -1364,7 +1243,7 @@ end
 
 setStatus("Teleporting to "..zoneName)
 
-if hasCollectTarget() or hasShardTarget() then
+if hasCollectTarget() then
     return false
 end
 
@@ -1382,11 +1261,6 @@ repeat
 
     if hasCollectTarget() then
         setStatus("Pet Detected - Collect Priority")
-        return false
-    end
-
-    if hasShardTarget() then
-        setStatus("Shard Detected - Collect Priority")
         return false
     end
 
@@ -1458,101 +1332,6 @@ for _,egg in ipairs(eggsFolder:GetChildren()) do
 end
 
 return best
-
-
-
-end
-
---========================================================
- -- TITANIC DETECTION
- --========================================================
-
-local function textContainsTitanic(value)
- if type(value) ~= "string" then return false end
- return value:lower():find("titanic",1,true) ~= nil
- end
-
-local function hasTitanicMarker(instance)
- if textContainsTitanic(instance.Name) then return true end
-
-
-for attributeName,value in pairs(instance:GetAttributes()) do
-    if textContainsTitanic(attributeName) or textContainsTitanic(value) then
-        return true
-    end
-end
-
-return false
-
-
-
-end
-
-local function isTitanicEgg(egg)
- if not egg or not egg:IsA("Model") then return false end
-
-
-if hasTitanicMarker(egg) then return true end
-
-for _,descendant in ipairs(egg:GetDescendants()) do
-    if hasTitanicMarker(descendant) then
-        return true
-    end
-end
-
-return false
-
-
-
-end
-
-local TitanicScanCache = nil
-local LastTitanicScan = 0
-
-local function findTitanicEgg()
- if not PriorityTitanic then
-     TitanicScanCache = nil
-     return nil
- end
- local now = os.clock()
- if now-LastTitanicScan < 1 then
-     if TitanicScanCache and TitanicScanCache.Parent
-         and (tonumber(TitanicScanCache:GetAttribute("HP")) or 0) > 0 then
-         return TitanicScanCache
-     end
-     if not TitanicScanCache then return nil end
- end
- LastTitanicScan = now
-
-
-local eggsFolder = getZoneEggFolder("Zone11")
-if not eggsFolder then
-    TitanicScanCache = nil
-    return nil
-end
-
-local best
-local bestDistance = math.huge
-local hrp = getHRP()
-
-for _,egg in ipairs(eggsFolder:GetChildren()) do
-    if egg:IsA("Model") and isTitanicEgg(egg) then
-        local hp = tonumber(egg:GetAttribute("HP")) or 0
-        local pos = getEggPos(egg)
-
-        if hp > 0 and pos then
-            local distance = hrp and (hrp.Position-pos).Magnitude or 0
-
-            if distance < bestDistance then
-                best = egg
-                bestDistance = distance
-            end
-        end
-    end
-end
-
-TitanicScanCache = best
- return best
 
 
 
@@ -1684,6 +1463,7 @@ return Player:GetAttribute("AutoSmash") == true
 
 end
 
+
 --========================================================
  -- SAFE EGG POSITION
  --========================================================
@@ -1728,9 +1508,9 @@ end
  -- BREAK EGG
  --========================================================
 
-local function breakEgg(egg,isTitanic)
+local function breakEgg(egg)
  if BreakBusy or not egg or not egg.Parent then return end
- if hasCollectTarget() or hasShardTarget() then return end
+ if hasCollectTarget() then return end
  if not AutoBreak then return end
 
 
@@ -1740,22 +1520,18 @@ local workerGeneration = RecoveryGeneration
 local success,err = pcall(function()
     local initialHP = tonumber(egg:GetAttribute("HP")) or 0
 
-    setStatus(
-        isTitanic and "PRIORITY TITANIC - "..egg.Name
-        or "Breaking "..egg.Name.." ["..tostring(initialHP).." HP]"
-    )
+    setStatus("Breaking "..egg.Name.." ["..tostring(initialHP).." HP]")
 
     local targetCFrame = getSafeEggCFrame(egg)
 
-    if targetCFrame and not hasCollectTarget() and not hasShardTarget() then
+    if targetCFrame and not hasCollectTarget() then
         safeTeleport(targetCFrame)
     end
 
     task.wait(0.15)
 
     local lastCheck = 0
-    local lastTitanicValidation = 0
-
+    
     while Running
         and workerGeneration == RecoveryGeneration
         and AutoBreak
@@ -1767,32 +1543,18 @@ local success,err = pcall(function()
             break
         end
 
-        if hasShardTarget() then
-            setStatus("Shard Detected - Pausing Break")
-            break
-        end
-
-        if isTitanic and os.clock()-lastTitanicValidation >= 2 then
-            lastTitanicValidation = os.clock()
-            if not isTitanicEgg(egg) then
-                setStatus("Titanic Target Lost")
-                break
-            end
-        end
-
         if not isGauntletsEquipped() then
             equipGauntlets()
         end
 
-        if hasCollectTarget() or hasShardTarget() then
+        if hasCollectTarget() then
             break
         end
 
         if Player:GetAttribute("AutoSmash") ~= true then
             enableAutoSmash()
         end
-
-        if os.clock()-lastCheck > 0.5 then
+if os.clock()-lastCheck > 0.5 then
             lastCheck = os.clock()
 
             local root = getHRP()
@@ -1801,7 +1563,7 @@ local success,err = pcall(function()
             if root and eggPos then
                 local distance = (root.Position-eggPos).Magnitude
 
-                if distance > 22 and not hasCollectTarget() and not hasShardTarget() then
+                if distance > 22 and not hasCollectTarget() then
                     local newCFrame = getSafeEggCFrame(egg)
 
                     if newCFrame then
@@ -1815,15 +1577,8 @@ local success,err = pcall(function()
         task.wait(0.08)
     end
 
-    if isTitanic then
-        if not egg.Parent or (tonumber(egg:GetAttribute("HP")) or 0) <= 0 then
-            setStatus("Titanic Destroyed - Resume Farm")
-            print("[Alexandria] Titanic Zone11 destroyed")
-        end
-    else
-        if not egg.Parent or (tonumber(egg:GetAttribute("HP")) or 0) <= 0 then
-            print("[Alexandria] Egg destroyed:",egg.Name,"HP:",initialHP)
-        end
+    if not egg.Parent or (tonumber(egg:GetAttribute("HP")) or 0) <= 0 then
+        print("[Alexandria] Egg destroyed:",egg.Name,"HP:",initialHP)
     end
 end)
 
@@ -1836,8 +1591,6 @@ end
 
 if CollectRequested then
     setStatus("Collect Priority")
-elseif hasShardTarget() then
-    setStatus("Shard Collect Priority")
 end
 
 
@@ -1874,31 +1627,6 @@ saveConfig()
 
 end)
 
-ShardButton.MouseButton1Click:Connect(function()
- AutoCollectShard = not AutoCollectShard
- SetShardVisual(AutoCollectShard)
- setStatus(AutoCollectShard and "Auto Collect Shard Enabled" or "Auto Collect Shard Disabled")
- saveConfig()
- end)
-
-TitanicButton.MouseButton1Click:Connect(function()
- PriorityTitanic = not PriorityTitanic
- SetTitanicVisual(PriorityTitanic)
-
-
-if PriorityTitanic then
-    setStatus(AutoBreak and "Titanic Priority ON - Watching Zone11" or "Titanic ON - Enable Auto Break")
-    print("[Alexandria] Priority Titanic ON - Zone11 only")
-else
-    setStatus("Titanic Priority OFF")
-    print("[Alexandria] Priority Titanic OFF")
-end
-
-saveConfig()
-
-
-
-end)
 
 -- CONFIG BUTTONS
 
@@ -1928,8 +1656,6 @@ if success then
     SetCollectVisual(AutoCollect)
     SetMoneyFilterVisual(AutoCollectByMoney)
     SetEquipBestVisual(AutoEquipBest)
-    SetShardVisual(AutoCollectShard)
-    SetTitanicVisual(PriorityTitanic)
 
     MoneyInput.Text = MoneyThresholdText
     updateMoneyHint()
@@ -2017,8 +1743,6 @@ AutoBreak = false
 AutoCollect = false
 AutoEquipBest = false
 AutoCollectByMoney = false
-AutoCollectShard = false
-PriorityTitanic = false
 EquipBestPending = false
 
 Gui:Destroy()
@@ -2038,8 +1762,6 @@ SetBreakVisual(AutoBreak)
  SetCollectVisual(AutoCollect)
  SetMoneyFilterVisual(AutoCollectByMoney)
  SetEquipBestVisual(AutoEquipBest)
- SetShardVisual(AutoCollectShard)
- SetTitanicVisual(PriorityTitanic)
 
 MoneyInput.Text = MoneyThresholdText
  updateMoneyHint()
@@ -2075,70 +1797,21 @@ local function runMainLoop(generation)
             end
         end
 
-        -- PRIORITY 2: SHARDS
-        if AutoCollectShard and not ShardBusy and not CollectBusy and not BreakBusy then
-            if findShard() then
-                collectShard()
-                task.wait(0.05)
-                return
-            end
-        end
-
-        -- PRIORITY 3: TITANIC ZONE11
-        if PriorityTitanic and AutoBreak
-            and not CollectBusy and not ShardBusy and not BreakBusy
-            and not CollectRequested and not hasShardTarget() then
-
-            local titanic = findTitanicEgg()
-
-            if titanic then
-                setStatus("TITANIC FOUND - "..titanic.Name)
-                print("[Alexandria] TITANIC FOUND:",titanic:GetFullName())
-
-                if not isGauntletsEquipped() then
-                    setStatus("Titanic: Equipping Gauntlets")
-                    equipGauntlets()
-                end
-
-                if isGauntletsEquipped() then
-                    if Player:GetAttribute("AutoSmash") ~= true then
-                        enableAutoSmash()
-                    end
-
-                    if Player:GetAttribute("AutoSmash") == true then
-                        breakEgg(titanic,true)
-                    end
-                end
-
-                task.wait(0.05)
-                return
-            else
-                local zone11Eggs = getZoneEggFolder("Zone11")
-
-                if not zone11Eggs or #zone11Eggs:GetChildren() == 0 then
-                    stageZone("Zone11")
-                    task.wait(0.1)
-                    return
-                end
-            end
-        end
-
-        -- PRIORITY 4: EQUIP BEST
+        -- PRIORITY 2: EQUIP BEST
         if AutoEquipBest and EquipBestPending then
             processEquipBest()
         end
 
         -- PRIORITY 5: NORMAL AUTO BREAK
         if AutoBreak and not CollectBusy and not BreakBusy
-            and not ShardBusy and not CollectRequested
-            and not hasShardTarget() then
+            and not CollectRequested then
 
             if not isGauntletsEquipped() then
                 setStatus("Equipping Gauntlets")
                 equipGauntlets()
             end
 
-            if hasCollectTarget() or hasShardTarget() then
+            if hasCollectTarget() then
                 task.wait(0.05)
                 return
             end
@@ -2158,19 +1831,9 @@ local function runMainLoop(generation)
                             stageZone(zoneName)
                         end
 
-                        if hasCollectTarget() or hasShardTarget() then
+                        if hasCollectTarget() then
                             task.wait(0.05)
                             return
-                        end
-
-                        if PriorityTitanic then
-                            local urgent = findTitanicEgg()
-
-                            if urgent then
-                                breakEgg(urgent,true)
-                                task.wait(0.05)
-                                return
-                            end
                         end
 
                         local egg = findEgg(zoneName)
@@ -2183,9 +1846,9 @@ local function runMainLoop(generation)
                                 .." ["..tostring(hp).." HP]"
                             )
 
-                            breakEgg(egg,false)
+                            breakEgg(egg)
                         else
-                            if not hasCollectTarget() and not hasShardTarget() then
+                            if not hasCollectTarget() then
                                 setStatus("Checking "..zoneName)
                                 advanceZone()
                             end
@@ -2228,7 +1891,6 @@ task.spawn(function()
          RecoveryGeneration += 1
          CollectBusy = false
          BreakBusy = false
-         ShardBusy = false
          EquipBestBusy = false
          CollectRequested = false
          MainHeartbeat = os.clock()
@@ -2256,9 +1918,6 @@ print("====================================")
  print("[Alexandria Farm] Dropdown Overlay: ON")
  print("[Alexandria Farm] Chicken Priority: ON")
  print("[Alexandria Farm] Auto Equip Best:",AutoEquipBest)
- print("[Alexandria Farm] Auto Collect Shard:",AutoCollectShard)
- print("[Alexandria Farm] Priority Titanic:",PriorityTitanic)
- print("[Alexandria Farm] Titanic Scan: Zone11 ONLY")
- print("[Alexandria Farm] Config Version: 10")
+ print("[Alexandria Farm] Config Version: 11")
  print("[Alexandria Farm] Config File:",ConfigFile)
  print("====================================")
