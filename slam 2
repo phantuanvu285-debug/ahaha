@@ -1255,13 +1255,15 @@ if not safeTeleport(CFrame.new(position)) then
 end
 if workerGeneration ~= RecoveryGeneration then return false end
 
-requestArea(position)
+-- Stream the target area asynchronously; do not block the farm dispatcher
+-- for the full RequestStreamAroundAsync timeout after returning from collection.
+task.spawn(requestArea,position)
 if workerGeneration ~= RecoveryGeneration then return false end
 
 local start = os.clock()
 
 repeat
-    task.wait(0.15)
+    task.wait(0.05)
     if workerGeneration ~= RecoveryGeneration then return false end
     MainHeartbeat = os.clock()
 
