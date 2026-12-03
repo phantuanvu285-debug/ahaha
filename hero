@@ -1,7 +1,9 @@
 --========================================================
--- ALEXANDRIA GEODE FARM - FIX 5
--- AUTO BREAK + AUTO COLLECT
--- AUTO SWING FIX + FIXED HOME POSITION
+-- ALEXANDRIA GEODE FARM - FIX 6
+-- AUTO COLLECT PRIORITY
+-- AUTO BREAK PAUSES WHEN PET IS FOUND
+-- AUTO SWING: KEEP FIX 5 METHOD
+-- FIXED HOME POSITION
 -- RARITY FILTER + MINIMUM INCOME /s
 --========================================================
 
@@ -16,8 +18,11 @@ local PlayerGui = Player:WaitForChild("PlayerGui")
 local Running = true
 local AutoBreak = false
 local AutoCollect = false
+
 local BreakBusy = false
 local Collecting = false
+local CollectRequest = nil
+
 local RecoveryGeneration = 0
 local MainHeartbeat = os.clock()
 
@@ -27,7 +32,8 @@ local SelectedZones = {}
 local ConfigFile = "AlexandriaGeode_Config.json"
 
 -- HOME POSITION FIXED
-local HOME_CFRAME = CFrame.new(-8.937836, 5.135785, -18.145508)
+local HOME_CFRAME =
+    CFrame.new(-8.937836, 5.135785, -18.145508)
     * CFrame.Angles(0, math.rad(-179.356), 0)
 
 local ZoneOptions = {
@@ -732,7 +738,8 @@ local function equipPickaxe()
 end
 
 --========================================================
--- AUTO SWING - FIXED ON/OFF DETECTION
+-- AUTO SWING
+-- GIỮ NGUYÊN CÁCH BẬT CỦA FIX 5
 --========================================================
 
 local function findAutoSwingButton()
@@ -868,11 +875,12 @@ end
 
 --========================================================
 -- BREAK GEODE
+-- TẠM DỪNG NGAY KHI CÓ PET ĐƯỢC ƯU TIÊN
 --========================================================
 
 local function breakGeode(geode)
-    if BreakBusy or Collecting or not geode
-        or not geode.Parent or not AutoBreak then
+    if BreakBusy or Collecting or CollectRequest
+        or not geode or not geode.Parent or not AutoBreak then
         return
     end
 
@@ -900,7 +908,9 @@ local function breakGeode(geode)
         while Running and AutoBreak
             and generation == RecoveryGeneration
             and geode.Parent
-            and (tonumber(geode:GetAttribute("Health")) or 0) > 0 do
+            and (tonumber(geode:GetAttribute("Health")) or 0) > 0
+            and not CollectRequest
+            and not Collecting do
 
             if not isPickaxeEquipped() then
                 setStatus("Equipping Pickaxe - Slot 2")
@@ -942,15 +952,15 @@ local function breakGeode(geode)
             task.wait(0.12)
         end
 
-        if not geode.Parent or
+        if CollectRequest or Collecting then
+            setStatus("Pet detected - Pausing Auto Break")
+        elseif not geode.Parent or
             (tonumber(geode:GetAttribute("Health")) or 0) <= 0 then
             setStatus("Geode Destroyed - Finding Next")
         end
     end)
 
-    if generation == RecoveryGeneration then
-        BreakBusy = false
-    end
+    BreakBusy = false
 
     if not ok then
         setStatus("Error: "..tostring(err))
@@ -1100,12 +1110,15 @@ end
 
 --========================================================
 -- COLLECT PET
+-- ALWAYS RETURN TO FIXED HOME POSITION
 --========================================================
-
-local CollectCooldown = {}
 
 local function collectPet(entry)
     if Collecting or not AutoCollect or BreakBusy then
+        return false
+    end
+
+    if not entry then
         return false
     end
 
@@ -1127,25 +1140,23 @@ local function collectPet(entry)
     end
 
     Collecting = true
+    CollectRequest = nil
 
-    local originalCFrame = root.CFrame
     local activated = false
     local collected = false
-
     local ok,err = pcall(function()
         local targetPosition = promptPart.Position + Vector3.new(0,0,3)
 
-        safeTeleport(CFrame.new(targetPosition)*originalCFrame.Rotation)
+        safeTeleport(CFrame.new(targetPosition)*root.CFrame.Rotation)
         task.wait(0.25)
 
-        if not AutoCollect or BreakBusy then
+        if not AutoCollect then
             return
         end
 
         activated = activateStealPrompt(prompt)
         task.wait(0.25)
 
-        -- Kiểm tra pet có biến mất khỏi AreaAnimals không
         local startWait = os.clock()
 
         repeat
@@ -1163,20 +1174,19 @@ local function collectPet(entry)
         until os.clock()-startWait >= 2
     end)
 
-    if collected then
-        safeTeleport(HOME_CFRAME)
-        CollectInfo.Text = "Collected: "..pet.Name.." | HOME"
-    else
-        if getHRP() and originalCFrame then
-            safeTeleport(originalCFrame)
-        end
+    -- Dù nhặt thành công hay thất bại đều trở về nhà
+    safeTeleport(HOME_CFRAME)
 
+    if collected then
+        CollectInfo.Text = "Collected: "..pet.Name.." | HOME"
+        setStatus("Pet Collected - Returning to Auto Break")
+    else
         if not ok then
             CollectInfo.Text = "Collect error: "..tostring(err)
         elseif activated then
-            CollectInfo.Text = "Not confirmed: "..pet.Name
+            CollectInfo.Text = "Not confirmed: "..pet.Name.." | HOME"
         else
-            CollectInfo.Text = "Prompt failed: "..pet.Name
+            CollectInfo.Text = "Prompt failed: "..pet.Name.." | HOME"
         end
     end
 
@@ -1201,6 +1211,10 @@ end)
 CollectButton.MouseButton1Click:Connect(function()
     AutoCollect = not AutoCollect
     SetCollectVisual(AutoCollect)
+
+    if not AutoCollect then
+        CollectRequest = nil
+    end
 
     CollectInfo.Text = AutoCollect
         and "Auto Collect: ON"
@@ -1265,13 +1279,15 @@ Close.MouseButton1Click:Connect(function()
     Running = false
     AutoBreak = false
     AutoCollect = false
+    CollectRequest = nil
     RecoveryGeneration += 1
 
     Gui:Destroy()
 end)
 
 --========================================================
--- MAIN LOOP - AUTO BREAK
+-- MAIN LOOP
+-- AUTO COLLECT REQUEST HAS PRIORITY
 --========================================================
 
 local function mainLoop(generation)
@@ -1285,9 +1301,9 @@ local function mainLoop(generation)
             continue
         end
 
-        -- Không bắt đầu đập Geode khi đang nhặt Pet
-        if Collecting then
-            task.wait(0.15)
+        -- Ưu tiên nhặt pet trước khi tìm Geode
+        if Collecting or CollectRequest then
+            task.wait(0.08)
             continue
         end
 
@@ -1313,13 +1329,18 @@ local function mainLoop(generation)
                 equipPickaxe()
             end
 
-            -- Luôn kiểm tra và bật Auto Swing
+            -- Giữ nguyên cách bật Auto Swing của FIX 5
             if not isAutoSwingOn() then
                 local enabled = enableAutoSwing()
 
                 if not enabled then
                     setStatus("Trying to Enable Auto Swing")
                 end
+            end
+
+            -- Kiểm tra lại yêu cầu nhặt pet trước khi đập
+            if CollectRequest or Collecting then
+                return
             end
 
             local geode = findGeode(zone)
@@ -1347,55 +1368,93 @@ end
 
 --========================================================
 -- AUTO COLLECT LOOP
+-- SCANS EVEN WHILE AUTO BREAK IS RUNNING
 --========================================================
+
+local CollectCooldown = {}
 
 task.spawn(function()
     while Running and Gui.Parent do
-        task.wait(0.35)
+        task.wait(0.25)
 
-        if AutoCollect and not BreakBusy and not Collecting then
-            local ok,err = pcall(function()
-                local pets = getEligiblePets()
+        if not AutoCollect then
+            CollectRequest = nil
+            continue
+        end
 
-                if #pets == 0 then
-                    CollectInfo.Text = "No matching Pet"
-                    return
+        -- Nếu đã có yêu cầu nhặt pet thì chờ Auto Break nhường lượt
+        if CollectRequest then
+            if not BreakBusy and not Collecting then
+                local entry = CollectRequest
+
+                if entry
+                    and entry.Model
+                    and entry.Model.Parent
+                    and entry.Prompt
+                    and entry.Prompt.Parent
+                    and entry.Prompt.Enabled then
+
+                    collectPet(entry)
+                else
+                    CollectRequest = nil
                 end
+            end
 
-                -- Ưu tiên Pet có thu nhập cao nhất
-                table.sort(pets,function(a,b)
-                    return a.Rate > b.Rate
-                end)
+            continue
+        end
 
-                local best = nil
+        if Collecting then
+            continue
+        end
 
-                for _,entry in ipairs(pets) do
-                    local model = entry.Model
-                    local part = model:FindFirstChild("HumanoidRootPart")
+        local ok,err = pcall(function()
+            -- Không phụ thuộc BreakBusy:
+            -- đang đập Geode vẫn quét Pet bình thường.
+            local pets = getEligiblePets()
 
-                    if part then
-                        local key = model:GetFullName()
-                        local last = CollectCooldown[key] or 0
+            if #pets == 0 then
+                CollectInfo.Text = "No matching Pet"
+                return
+            end
 
-                        if os.clock()-last > 4 then
-                            best = entry
-                            break
-                        end
-                    end
-                end
-
-                if best then
-                    local key = best.Model:GetFullName()
-                    CollectCooldown[key] = os.clock()
-
-                    CollectInfo.Text = "Collecting: "..best.Model.Name
-                    collectPet(best)
-                end
+            -- Pet có thu nhập cao nhất được ưu tiên
+            table.sort(pets,function(a,b)
+                return a.Rate > b.Rate
             end)
 
-            if not ok then
-                CollectInfo.Text = "Scan error: "..tostring(err)
+            local best = nil
+
+            for _,entry in ipairs(pets) do
+                local model = entry.Model
+                local part = model:FindFirstChild("HumanoidRootPart")
+
+                if part then
+                    local key = model:GetFullName()
+                    local last = CollectCooldown[key] or 0
+
+                    if os.clock()-last > 4 then
+                        best = entry
+                        break
+                    end
+                end
             end
+
+            if best then
+                local key = best.Model:GetFullName()
+
+                CollectCooldown[key] = os.clock()
+                CollectRequest = best
+
+                CollectInfo.Text =
+                    "Pet Priority: "..best.Model.Name
+                    .." | "..best.RateText
+
+                setStatus("Pet Found - Pausing Auto Break")
+            end
+        end)
+
+        if not ok then
+            CollectInfo.Text = "Scan error: "..tostring(err)
         end
     end
 end)
@@ -1430,11 +1489,13 @@ refreshRarityButtons()
 
 RateBox.Text = tostring(MinimumRate)
 
-print("========== ALEXANDRIA GEODE FARM FIX 5 ==========")
+print("========== ALEXANDRIA GEODE FARM FIX 6 ==========")
 print("Geode Folder:",getGeodeFolder())
 print("Pet Folder:",getAreaAnimals())
 print("Pet Prompt: HumanoidRootPart.StealPrompt")
-print("Auto Swing: On/Off GUI detection")
+print("Auto Swing: Original FIX 5 method")
+print("Auto Collect: Priority scan enabled")
+print("Auto Break: Pauses when eligible pet is found")
 print("HOME:",HOME_CFRAME)
 print("Rarity filter: 9 options including Eternal")
 print("Minimum income:",MinimumRate)
