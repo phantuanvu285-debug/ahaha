@@ -1,8 +1,9 @@
 --========================================================
--- ALEXANDRIA GEODE FARM - FIX 8 FULL
+-- ALEXANDRIA GEODE FARM - FIX 9 FULL
 -- AUTO COLLECT PRIORITY
 -- AUTO BREAK PAUSES WHEN PET IS FOUND
 -- AUTO SWING: REAL GAME TOGGLE FUNCTION
+-- AUTO EQUIP BEST: REAL GAME HANDLER
 -- FIXED HOME POSITION
 -- RARITY FILTER + MINIMUM INCOME /s
 --========================================================
@@ -18,10 +19,14 @@ local PlayerGui = Player:WaitForChild("PlayerGui")
 local Running = true
 local AutoBreak = false
 local AutoCollect = false
+local AutoEquipBest = false
 
 local BreakBusy = false
 local Collecting = false
 local CollectRequest = nil
+
+local AutoEquipBusy = false
+local LastAutoEquip = 0
 
 local RecoveryGeneration = 0
 local MainHeartbeat = os.clock()
@@ -71,6 +76,7 @@ local function saveConfig()
         writefile(ConfigFile,HttpService:JSONEncode({
             AutoBreak = AutoBreak,
             AutoCollect = AutoCollect,
+            AutoEquipBest = AutoEquipBest,
             SelectedZones = SelectedZones,
             SelectedRarities = SelectedRarities,
             MinimumRate = MinimumRate
@@ -109,6 +115,7 @@ local function loadConfig()
 
     AutoBreak = data.AutoBreak == true
     AutoCollect = data.AutoCollect == true
+    AutoEquipBest = data.AutoEquipBest == true
     MinimumRate = tonumber(data.MinimumRate) or 0
 end
 
@@ -413,6 +420,16 @@ refreshZoneText()
 label(BreakPanel,"Priority: Highest HP  >  Nearest",
     UDim2.new(1,-20,0,17),UDim2.fromOffset(12,151),9,
     Color3.fromRGB(145,145,150))
+
+--========================================================
+-- AUTO EQUIP BEST PANEL
+--========================================================
+
+local AutoEquipPanel = panel(FarmPage,"✦  Auto Equip Best",
+    UDim2.fromOffset(13,330),UDim2.fromOffset(283,70))
+
+local AutoEquipButton,SetAutoEquipVisual =
+    makeToggle(AutoEquipPanel,"Automatically equip best pets",37)
 
 --========================================================
 -- GEODE INFO
@@ -737,10 +754,7 @@ local function equipPickaxe()
 end
 
 --========================================================
--- AUTO SWING - FIX 8
--- REAL GAME TOGGLE FUNCTION
--- OFF -> CALL TOGGLE ONCE -> VERIFY ON
--- NO AUTO CLICKER
+-- AUTO SWING - REAL GAME TOGGLE FUNCTION
 --========================================================
 
 local AutoSwingButton = nil
@@ -884,6 +898,104 @@ local function enableAutoSwing()
 end
 
 --========================================================
+-- AUTO EQUIP BEST - REAL GAME HANDLER
+-- USES THE SAME FUNCTION AS THE EQUIP BEST BUTTON
+--========================================================
+
+local function getEquipBestButton()
+    local main = PlayerGui:FindFirstChild("Main")
+    local frames = main and main:FindFirstChild("Frames")
+    local equipFrame = frames and frames:FindFirstChild("EquipAnimals")
+    local actionFrame = equipFrame
+        and equipFrame:FindFirstChild("EquipBest/UnEquipAll")
+    local bestFrame = actionFrame
+        and actionFrame:FindFirstChild("EquipBest")
+
+    return bestFrame and bestFrame:FindFirstChild("TextButton")
+end
+
+local function equipBestPets(force)
+    if not AutoEquipBest and not force then
+        return false
+    end
+
+    if AutoEquipBusy then
+        return false
+    end
+
+    if os.clock()-LastAutoEquip < 2 then
+        return false
+    end
+
+    if type(getconnections) ~= "function" then
+        warn("[AUTO EQUIP] getconnections unavailable")
+        return false
+    end
+
+    local btn = getEquipBestButton()
+
+    if not btn or not btn:IsA("GuiButton") then
+        warn("[AUTO EQUIP] EquipBest button not found")
+        return false
+    end
+
+    local ok,connections = pcall(function()
+        return getconnections(btn.Activated)
+    end)
+
+    if not ok or not connections then
+        warn("[AUTO EQUIP] Cannot read button connections")
+        return false
+    end
+
+    AutoEquipBusy = true
+    LastAutoEquip = os.clock()
+
+    local handlerFound = false
+    local callSuccess = false
+    local callError = nil
+
+    for _,connection in ipairs(connections) do
+        local fn = connection.Function
+
+        if connection.Enabled and type(fn) == "function" then
+            handlerFound = true
+
+            callSuccess,callError = pcall(fn)
+            break
+        end
+    end
+
+    task.wait(0.6)
+
+    local equippedCount = 0
+
+    pcall(function()
+        local equipFrame = PlayerGui.Main.Frames.EquipAnimals
+        local list = equipFrame.EquippedIAnimals
+
+        for _,obj in ipairs(list:GetChildren()) do
+            if obj:IsA("Frame") and obj.Name ~= "UIListLayout" then
+                equippedCount += 1
+            end
+        end
+    end)
+
+    AutoEquipBusy = false
+
+    if callSuccess then
+        print("[AUTO EQUIP] Equip Best called | Equipped:",equippedCount)
+        CollectInfo.Text = "Auto Equip Best: "..equippedCount.." pets"
+        return true
+    end
+
+    warn("[AUTO EQUIP] Failed:",callError or "Handler not found")
+    CollectInfo.Text = "Auto Equip Best failed"
+
+    return false
+end
+
+--========================================================
 -- SAFE GEODE POSITION
 --========================================================
 
@@ -952,7 +1064,6 @@ local function breakGeode(geode)
 
         task.wait(0.3)
 
-        -- Ensure Auto Swing is ON before breaking
         if not isAutoSwingOn() then
             enableAutoSwing()
         end
@@ -971,7 +1082,6 @@ local function breakGeode(geode)
                 equipPickaxe()
             end
 
-            -- Only enable when OFF
             if not isAutoSwingOn() then
                 enableAutoSwing()
             end
@@ -1233,6 +1343,17 @@ local function collectPet(entry)
     if collected then
         CollectInfo.Text = "Collected: "..pet.Name.." | HOME"
         setStatus("Pet Collected - Returning to Auto Break")
+
+        -- AUTO EQUIP BEST AFTER SUCCESSFUL COLLECTION
+        if AutoEquipBest then
+            task.spawn(function()
+                task.wait(0.7)
+
+                if Running and AutoEquipBest then
+                    equipBestPets()
+                end
+            end)
+        end
     else
         if not ok then
             CollectInfo.Text = "Collect error: "..tostring(err)
@@ -1289,6 +1410,28 @@ CollectButton.MouseButton1Click:Connect(function()
     saveConfig()
 end)
 
+-- AUTO EQUIP BEST TOGGLE
+AutoEquipButton.MouseButton1Click:Connect(function()
+    AutoEquipBest = not AutoEquipBest
+    SetAutoEquipVisual(AutoEquipBest)
+
+    if AutoEquipBest then
+        CollectInfo.Text = "Equipping best pets..."
+
+        task.spawn(function()
+            task.wait(0.15)
+
+            if Running and AutoEquipBest then
+                equipBestPets()
+            end
+        end)
+    else
+        CollectInfo.Text = "Auto Equip Best: OFF"
+    end
+
+    saveConfig()
+end)
+
 RateBox.FocusLost:Connect(function()
     MinimumRate = parseRate(RateBox.Text)
     RateBox.Text = tostring(MinimumRate)
@@ -1305,11 +1448,23 @@ LoadButton.MouseButton1Click:Connect(function()
 
     SetBreakVisual(AutoBreak)
     SetCollectVisual(AutoCollect)
+    SetAutoEquipVisual(AutoEquipBest)
+
     refreshZoneText()
     refreshRarityButtons()
 
     RateBox.Text = tostring(MinimumRate)
     ConfigInfo.Text = "Config loaded!"
+
+    if AutoEquipBest then
+        task.spawn(function()
+            task.wait(0.2)
+
+            if Running and AutoEquipBest then
+                equipBestPets()
+            end
+        end)
+    end
 end)
 
 --========================================================
@@ -1345,6 +1500,7 @@ Close.MouseButton1Click:Connect(function()
     Running = false
     AutoBreak = false
     AutoCollect = false
+    AutoEquipBest = false
     CollectRequest = nil
     RecoveryGeneration += 1
 
@@ -1393,7 +1549,6 @@ local function mainLoop(generation)
                 equipPickaxe()
             end
 
-            -- Enable Auto Swing only when it is OFF
             if not isAutoSwingOn() then
                 local enabled = enableAutoSwing()
 
@@ -1472,7 +1627,9 @@ task.spawn(function()
             local pets = getEligiblePets()
 
             if #pets == 0 then
-                CollectInfo.Text = "No matching Pet"
+                CollectInfo.Text = AutoEquipBest
+                    and "Auto Equip Best: ON | No matching Pet"
+                    or "No matching Pet"
                 return
             end
 
@@ -1542,16 +1699,19 @@ end)
 
 SetBreakVisual(AutoBreak)
 SetCollectVisual(AutoCollect)
+SetAutoEquipVisual(AutoEquipBest)
+
 refreshZoneText()
 refreshRarityButtons()
 
 RateBox.Text = tostring(MinimumRate)
 
-print("========== ALEXANDRIA GEODE FARM FIX 8 ==========")
+print("========== ALEXANDRIA GEODE FARM FIX 9 ==========")
 print("Geode Folder:",getGeodeFolder())
 print("Pet Folder:",getAreaAnimals())
 print("Auto Swing: REAL GAME TOGGLE FUNCTION")
-print("Auto Swing: Only called when OFF")
+print("Auto Equip Best: REAL GAME BUTTON HANDLER")
+print("Auto Equip: Runs on toggle ON and after pet collection")
 print("Auto Collect: Priority scan enabled")
 print("Auto Break: Pauses when eligible pet is found")
 print("HOME:",HOME_CFRAME)
@@ -1560,3 +1720,14 @@ print("Minimum income:",MinimumRate)
 print("=================================================")
 
 task.spawn(mainLoop,RecoveryGeneration)
+
+-- AUTO EQUIP ON START IF CONFIG ENABLED
+if AutoEquipBest then
+    task.spawn(function()
+        task.wait(1)
+
+        if Running and AutoEquipBest then
+            equipBestPets()
+        end
+    end)
+end
