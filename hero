@@ -1,2982 +1,452 @@
 --========================================================
--- HERO EGGS FARM - BUILD 2.4.9 FULL
--- FARM + PET + CONFIG
--- 19 HERO RARITIES
--- AUTO COLLECT + INCOME FILTER
--- AUTO EQUIP BEST
--- AUTO SELL - DYNAMIC EQUIPPED INCOME THRESHOLD
--- AUTO SELL - SMART SCAN INTERVAL / QUIET MODE
--- DYNAMIC EQUIPPED SLOTS - NO FIXED SLOT LIMIT
--- ZONE STREAMING + DROPDOWN + CONFIG AUTO LOAD
--- DISABLE GAMEPLAY PAUSED NOTIFICATION
--- AUTO CLAIM PLAYTIME REWARDS 1-3 + SAME SERVER REJOIN
--- AUTO SWING WHEN PICKAXE EQUIPPED
+-- ALEXANDRIA GEODE FARM - FIX 3
+-- FIX: SCAN MODEL GEODE BÊN TRONG NEST
+-- AUTO BREAK -> EQUIP PICKAXE -> AUTO SWING -> TELEPORT
 --========================================================
-
-repeat task.wait() until game:IsLoaded()
 
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UIS = game:GetService("UserInputService")
+local VIM = game:GetService("VirtualInputManager")
 local HttpService = game:GetService("HttpService")
-local UserInputService = game:GetService("UserInputService")
-local CoreGui = game:GetService("CoreGui")
-local GuiService = game:GetService("GuiService")
-local TeleportService = game:GetService("TeleportService")
 
 local Player = Players.LocalPlayer
-local HOME_POSITION = Vector3.new(13.303, 3.597, -3.362)
+local PlayerGui = Player:WaitForChild("PlayerGui")
 
-local OriginalGameplayPausedNotification = true
+local Running = true
+local AutoBreak = false
+local BreakBusy = false
+local RecoveryGeneration = 0
+local MainHeartbeat = os.clock()
 
-pcall(function()
-    OriginalGameplayPausedNotification =
-        GuiService:GetGameplayPausedNotificationEnabled()
-end)
+local CurrentZoneIndex = 1
+local SelectedZones = {}
 
-local ZONES = {
-    "City", "Desert", "Ocean", "Frozen", "Zen",
-    "Lava", "EvilForest", "Magic", "Lab", "Cyber",
-    "Space", "Castle", "Void", "Hell", "Heaven"
+local ConfigFile = "AlexandriaGeode_Config.json"
+
+local ZoneOptions = {
+    "GreenFields",
+    "WetLands",
+    "WildWoods",
+    "SandLands",
+    "FrozenLands",
+    "LavaLands",
+    "OceanDepths",
+    "AncientLands",
+    "CosmicLands",
+    "CherryBlossom",
+    "Enchanted Mushroom Forest",
+    "Stormpeak Highlands",
+    "Lost Jungle Temple",
+    "Celestial Sky Citadel"
 }
 
-local RARITIES = {
-    "Common", "Uncommon", "Rare", "Epic", "Legendary",
-    "Mythic", "Secret", "Divine", "Cosmic", "Celestial",
-    "Inferno", "Void", "Omega", "Godlike", "Apocalypse",
-    "Eternal", "Infinite", "Supreme", "Exclusive"
-}
-
-local CONFIG_FILE = "HeroEggsFarm_Config.json"
-local AUTO_CLAIM_FILE = "HeroEggsFarm_AutoClaim.json"
-
---========================================================
--- CLEAN OLD GUI
---========================================================
-
-for _, name in ipairs({
-    "HeroEggsFarmV21",
-    "HeroEggsFarmV22",
-    "HeroEggsFarmV23",
-    "HeroEggsFarmV24",
-    "HeroEggsFarmV241",
-    "HeroEggsFarmV242",
-    "HeroEggsFarmV243",
-    "HeroEggsFarmV244",
-    "HeroEggsFarmV245",
-    "HeroEggsFarmV246",
-    "HeroEggsFarmV247",
-    "HeroEggsFarmV248",
-    "HeroEggsFarmV249"
-}) do
-    local old = CoreGui:FindFirstChild(name)
-    if old then old:Destroy() end
+for _,zone in ipairs(ZoneOptions) do
+    SelectedZones[zone] = true
 end
 
 --========================================================
 -- CONFIG
 --========================================================
 
-local Config = {
-    Zones = {},
-    BreakRarities = {},
-    CollectRarities = {},
-    Income = "0",
-
-    AutoBreak = false,
-    AutoCollect = false,
-    AutoCollectByMoney = false,
-    AutoEquipBest = false,
-    AutoSell = false,
-    AutoClaim = false,
-
-    AutoLoad = false,
-    DisableGameplay = false
-}
-
-local function HasFileFunctions()
-    return type(writefile) == "function"
-        and type(readfile) == "function"
-        and type(isfile) == "function"
-end
-
-local function SaveConfig()
-    if not HasFileFunctions() then
-        warn("[CONFIG] Executor không hỗ trợ file functions")
-        return false
-    end
-
-    local ok, err = pcall(function()
-        writefile(CONFIG_FILE, HttpService:JSONEncode(Config))
-    end)
-
-    if not ok then
-        warn("[CONFIG] Save error:", err)
-        return false
-    end
-
-    print("[CONFIG] Saved")
-    return true
-end
-
-local function ApplyConfig(data)
-    if type(data) ~= "table" then return end
-
-    for key, value in pairs(data) do
-        Config[key] = value
-    end
-
-    Config.Zones = Config.Zones or {}
-    Config.BreakRarities = Config.BreakRarities or {}
-    Config.CollectRarities = Config.CollectRarities or {}
-    Config.AutoEquipBest = Config.AutoEquipBest == true
-    Config.AutoSell = Config.AutoSell == true
-    Config.DisableGameplay = Config.DisableGameplay == true
-end
-
-local function LoadConfig()
-    if not HasFileFunctions() or not isfile(CONFIG_FILE) then
-        return false
-    end
-
-    local ok, data = pcall(function()
-        return HttpService:JSONDecode(readfile(CONFIG_FILE))
-    end)
-
-    if not ok or type(data) ~= "table" then
-        return false
-    end
-
-    ApplyConfig(data)
-    return true
-end
-
-if HasFileFunctions() and isfile(CONFIG_FILE) then
-    local ok, data = pcall(function()
-        return HttpService:JSONDecode(readfile(CONFIG_FILE))
-    end)
-
-    if ok and type(data) == "table" and data.AutoLoad == true then
-        ApplyConfig(data)
-    end
-end
-
---========================================================
--- AUTO CLAIM PERSISTENT STATE
---========================================================
-
-local AutoClaimState = {
-    Enabled = false,
-    RejoinDone = false
-}
-
-local function SaveAutoClaimState()
-    if not HasFileFunctions() then
-        warn("[AUTO CLAIM] Không thể lưu trạng thái qua rejoin")
-        return false
-    end
-
-    local ok, err = pcall(function()
-        writefile(
-            AUTO_CLAIM_FILE,
-            HttpService:JSONEncode(AutoClaimState)
-        )
-    end)
-
-    if not ok then
-        warn("[AUTO CLAIM] Save error:", err)
-        return false
-    end
-
-    return true
-end
-
-local function LoadAutoClaimState()
-    if not HasFileFunctions() or not isfile(AUTO_CLAIM_FILE) then
-        return false
-    end
-
-    local ok, data = pcall(function()
-        return HttpService:JSONDecode(readfile(AUTO_CLAIM_FILE))
-    end)
-
-    if not ok or type(data) ~= "table" then
-        return false
-    end
-
-    AutoClaimState.Enabled = data.Enabled == true
-    AutoClaimState.RejoinDone = data.RejoinDone == true
-
-    return true
-end
-
-LoadAutoClaimState()
-
-if HasFileFunctions() and isfile(AUTO_CLAIM_FILE) then
-    Config.AutoClaim = AutoClaimState.Enabled
-else
-    AutoClaimState.Enabled = Config.AutoClaim == true
-end
-
-local AutoClaim = AutoClaimState.Enabled == true
-local AutoClaimStatusText = "Auto Claim đang tắt"
-local AutoClaimBusy = false
-local AutoClaimRejoining = false
-local AutoClaimLastAttempt = {}
-
-local PLAYTIME_REWARDS = {
-    [1] = 150,
-    [2] = 300,
-    [3] = 900
-}
-
-local PLAYTIME_CLAIMED_ATTRIBUTE = "PlaytimeClaimed"
-local PLAYTIME_START_ATTRIBUTE = "PlaytimeStart"
-
-local PlaytimeClaimRemote
-local PlaytimeConfigModule
-
-pcall(function()
-    local remotes = ReplicatedStorage:WaitForChild("Remotes", 10)
-    PlaytimeClaimRemote =
-        remotes and remotes:WaitForChild("PlaytimeRewardClaim", 10)
-end)
-
-pcall(function()
-    local shared = ReplicatedStorage:WaitForChild("Shared", 10)
-    local module = shared and shared:WaitForChild("PlaytimeRewardConfig", 10)
-
-    if module then
-        PlaytimeConfigModule = require(module)
-    end
-end)
-
-local function IsPlaytimeRewardClaimed(index)
-    if PlaytimeConfigModule
-        and type(PlaytimeConfigModule.Has) == "function" then
-
-        local ok, result = pcall(function()
-            return PlaytimeConfigModule.Has(
-                PLAYTIME_CLAIMED_ATTRIBUTE,
-                index
-            )
-        end)
-
-        if ok and result == true then
-            return true
-        end
-    end
-
-    local claimed = Player:GetAttribute(
-        PLAYTIME_CLAIMED_ATTRIBUTE
-    )
-
-    if typeof(claimed) == "string" then
-        local pattern = "," .. tostring(index) .. ","
-
-        if claimed:find(pattern, 1, true) then
-            return true
-        end
-    elseif typeof(claimed) == "table" then
-        return claimed[index] == true
-            or claimed[tostring(index)] == true
-    end
-
-    return false
-end
-
-local function GetPlaytimeElapsed()
-    local startTime = Player:GetAttribute(
-        PLAYTIME_START_ATTRIBUTE
-    )
-
-    if typeof(startTime) ~= "number" then
-        return 0
-    end
-
-    local ok, serverTime = pcall(function()
-        return workspace:GetServerTimeNow()
-    end)
-
-    if not ok or typeof(serverTime) ~= "number" then
-        return 0
-    end
-
-    return math.max(0, serverTime - startTime)
-end
-
-local function AreFirstThreeRewardsClaimed()
-    for index = 1, 3 do
-        if not IsPlaytimeRewardClaimed(index) then
-            return false
-        end
-    end
-
-    return true
-end
-
-local function SetAutoClaimEnabled(enabled)
-    AutoClaim = enabled == true
-    Config.AutoClaim = AutoClaim
-    AutoClaimState.Enabled = AutoClaim
-
-    if not AutoClaim then
-        AutoClaimState.RejoinDone = false
-        AutoClaimRejoining = false
-        AutoClaimStatusText = "Auto Claim đang tắt"
-    else
-        AutoClaimStatusText = "Đang kiểm tra phần thưởng..."
-    end
-
-    SaveAutoClaimState()
-    SaveConfig()
-end
-
-local function ClaimPlaytimeReward(index)
-    if not AutoClaim or AutoClaimBusy then
-        return false
-    end
-
-    if index < 1 or index > 3 then
-        return false
-    end
-
-    if IsPlaytimeRewardClaimed(index) then
-        return true
-    end
-
-    if not PlaytimeClaimRemote
-        or not PlaytimeClaimRemote:IsA("RemoteFunction") then
-
-        AutoClaimStatusText = "Không tìm thấy Claim Remote"
-        warn("[AUTO CLAIM] PlaytimeRewardClaim không khả dụng")
-        return false
-    end
-
-    AutoClaimBusy = true
-
-    local success, result = pcall(function()
-        return PlaytimeClaimRemote:InvokeServer(index)
-    end)
-
-    AutoClaimBusy = false
-
-    if not success then
-        warn("[AUTO CLAIM] Claim lỗi:", index, result)
-        AutoClaimStatusText = "Lỗi khi nhận mốc " .. index
-        return false
-    end
-
-    task.wait(0.8)
-
-    if IsPlaytimeRewardClaimed(index) then
-        print("[AUTO CLAIM] Đã xác minh nhận mốc", index)
-        AutoClaimStatusText = "Đã nhận mốc " .. index .. "/3"
-        return true
-    end
-
-    AutoClaimLastAttempt[index] = os.clock()
-    AutoClaimStatusText =
-        "Đã gửi yêu cầu mốc " .. index .. ", đang chờ xác minh"
-
-    return false
-end
-
-local function RejoinSameServer()
-    if not AutoClaim
-        or AutoClaimRejoining
-        or AutoClaimState.RejoinDone then
-
-        return false
-    end
-
-    if not AreFirstThreeRewardsClaimed() then
-        return false
-    end
-
-    if game.JobId == nil or game.JobId == "" then
-        AutoClaimStatusText = "Không xác định được JobId server"
-        warn("[AUTO CLAIM] JobId trống, không thể rejoin đúng server")
-        return false
-    end
-
-    AutoClaimRejoining = true
-    AutoClaimState.Enabled = true
-    AutoClaimState.RejoinDone = true
-
-    if not SaveAutoClaimState() then
-        AutoClaimRejoining = false
-        AutoClaimState.RejoinDone = false
-        AutoClaimStatusText = "Không lưu được trạng thái rejoin"
-        return false
-    end
-
-    SaveConfig()
-
-    AutoClaimStatusText =
-        "Đã nhận đủ 3 mốc - đang rejoin server hiện tại..."
-
-    print("[AUTO CLAIM] Đủ 3 mốc, rejoin cùng server:", game.JobId)
-
-    local ok, err = pcall(function()
-        TeleportService:TeleportToPlaceInstance(
-            game.PlaceId,
-            game.JobId,
-            Player
-        )
-    end)
-
-    if not ok then
-        warn("[AUTO CLAIM] Rejoin thất bại:", err)
-
-        AutoClaimRejoining = false
-        AutoClaimStatusText = "Rejoin thất bại - hãy thử lại thủ công"
-
-        return false
-    end
-
-    return true
-end
-
---========================================================
--- AUTO CLAIM LOOP
---========================================================
-
-task.spawn(function()
-    while true do
-        if AutoClaim and not AutoClaimRejoining then
-            local elapsed = GetPlaytimeElapsed()
-
-            for index = 1, 3 do
-                if not AutoClaim then
-                    break
-                end
-
-                if not IsPlaytimeRewardClaimed(index) then
-                    local required = PLAYTIME_REWARDS[index]
-
-                    if elapsed >= required then
-                        local lastAttempt =
-                            AutoClaimLastAttempt[index] or 0
-
-                        if os.clock() - lastAttempt >= 5 then
-                            AutoClaimLastAttempt[index] = os.clock()
-                            ClaimPlaytimeReward(index)
-                        end
-                    end
-                end
-            end
-
-            if AutoClaim and AreFirstThreeRewardsClaimed() then
-                AutoClaimStatusText = "Đã nhận đủ 3/3 mốc"
-
-                if not AutoClaimState.RejoinDone then
-                    RejoinSameServer()
-                else
-                    AutoClaimStatusText =
-                        "Đã rejoin - Auto Claim vẫn đang bật"
-                end
-            elseif AutoClaim then
-                local nextIndex = nil
-
-                for index = 1, 3 do
-                    if not IsPlaytimeRewardClaimed(index) then
-                        nextIndex = index
-                        break
-                    end
-                end
-
-                if nextIndex then
-                    local required = PLAYTIME_REWARDS[nextIndex]
-                    local remaining = math.max(0, required - elapsed)
-
-                    AutoClaimStatusText =
-                        "Chờ mốc " .. nextIndex
-                        .. " - còn " .. math.ceil(remaining) .. " giây"
-                end
-            end
-        end
-
-        task.wait(2)
-    end
-end)
-
---========================================================
--- DISABLE GAMEPLAY PAUSED NOTIFICATION
---========================================================
-
-local function ApplyDisableGameplay()
-    local enabled = Config.DisableGameplay == true
-
-    local ok, err = pcall(function()
-        GuiService:SetGameplayPausedNotificationEnabled(not enabled)
-    end)
-
-    if not ok then
-        warn("[DISABLE GAMEPLAY] Không thể đổi trạng thái:", err)
-        return false
-    end
-
-    print(
-        "[DISABLE GAMEPLAY]",
-        enabled and "Notification hidden" or "Notification enabled"
-    )
-
-    return true
-end
-
-ApplyDisableGameplay()
-
-local function CountSelected(list)
-    local count = 0
-
-    for _, value in pairs(list) do
-        if value == true then
-            count += 1
-        end
-    end
-
-    return count
-end
-
-local function IsSelected(list, name)
-    return list[name] == true
-end
-
---========================================================
--- MONEY
---========================================================
-
-local function ParseMoney(value)
-    value = tostring(value or ""):lower()
-    value = value:gsub("%s+", "")
-    value = value:gsub("%$", "")
-    value = value:gsub("/s", "")
-    value = value:gsub(",", "")
-
-    local number = tonumber(value:match("[%d%.]+"))
-    if not number then return 0 end
-
-    if value:find("k") then return number * 1e3 end
-    if value:find("m") then return number * 1e6 end
-    if value:find("b") then return number * 1e9 end
-    if value:find("t") then return number * 1e12 end
-    if value:find("q") then return number * 1e15 end
-
-    return number
-end
-
---========================================================
--- RARITY NORMALIZATION
---========================================================
-
-local function NormalizeRarity(value)
-    value = tostring(value or "")
-    value = value:gsub("^%s+", ""):gsub("%s+$", "")
-
-    local lower = value:lower()
-
-    for _, rarity in ipairs(RARITIES) do
-        if lower == rarity:lower() then
-            return rarity
-        end
-    end
-
-    for _, rarity in ipairs(RARITIES) do
-        if lower:find(rarity:lower(), 1, true) then
-            return rarity
-        end
-    end
-
-    return value
-end
-
---========================================================
--- GAME MODULE
---========================================================
-
-local PickaxeModule
-
-pcall(function()
-    PickaxeModule = require(ReplicatedStorage.Shared.PickaxeSwing)
-end)
-
---========================================================
--- CHARACTER
---========================================================
-
-local function GetCharacter()
-    return Player.Character
-end
-
-local function GetRoot()
-    local char = GetCharacter()
-    return char and char:FindFirstChild("HumanoidRootPart")
-end
-
-local function GetHumanoid()
-    local char = GetCharacter()
-    return char and char:FindFirstChildOfClass("Humanoid")
-end
-
-local function Teleport(position)
-    local char = GetCharacter()
-    if not char then return false end
-
-    local ok = pcall(function()
-        char:PivotTo(CFrame.new(position))
-    end)
-
-    if not ok then
-        local root = GetRoot()
-
-        if root then
-            ok = pcall(function()
-                root.CFrame = CFrame.new(position)
-            end)
-        end
-    end
-
-    return ok
-end
-
-local function TeleportHome()
-    return Teleport(HOME_POSITION)
-end
-
-local function EquipPickaxe()
-    local char = GetCharacter()
-    local humanoid = GetHumanoid()
-
-    if not char or not humanoid then
-        return false
-    end
-
-    local tool = char:FindFirstChild("Pickaxe")
-
-    if not tool then
-        local backpack = Player:FindFirstChildOfClass("Backpack")
-        tool = backpack and backpack:FindFirstChild("Pickaxe")
-
-        if tool then
-            pcall(function()
-                humanoid:EquipTool(tool)
-            end)
-        end
-    end
-
-    return char:FindFirstChild("Pickaxe") ~= nil
-end
-
---========================================================
--- FARM SETTINGS
---========================================================
-
-local AutoBreak = Config.AutoBreak == true
-local AutoCollect = Config.AutoCollect == true
-local Running = true
-
---========================================================
--- AUTO SWING - AUTO ENABLE WHEN PICKAXE EQUIPPED
---========================================================
-
-local AutoSwingModule = PickaxeModule
-local AutoSwingBusy = false
-local AutoSwingLastTrigger = 0
-
-local AUTO_SWING_CHECK_INTERVAL = 0.35
-local AUTO_SWING_TRIGGER_COOLDOWN = 1.5
-
-local function IsPickaxeEquipped()
-    local char = GetCharacter()
-
-    if not char then
-        return false
-    end
-
-    local tool = char:FindFirstChild("Pickaxe")
-
-    return tool ~= nil and tool:IsA("Tool")
-end
-
-local function GetAutoSwingButton()
-    local playerGui = Player:FindFirstChild("PlayerGui")
-    local autoSwingGui = playerGui
-        and playerGui:FindFirstChild("AutoSwing")
-
-    local button = autoSwingGui
-        and autoSwingGui:FindFirstChild("Button")
-
-    if button and button:IsA("TextButton") then
-        return button
-    end
-
-    return nil
-end
-
-local function IsAutoSwingOn()
-    if not AutoSwingModule then
-        return false
-    end
-
-    local ok, state = pcall(function()
-        return AutoSwingModule.AutoOn
-    end)
-
-    return ok and state == true
-end
-
-local function EnableAutoSwing()
-    if AutoSwingBusy or not Running then
-        return false
-    end
-
-    if not IsPickaxeEquipped() then
-        return false
-    end
-
-    if IsAutoSwingOn() then
-        return true
-    end
-
-    if os.clock() - AutoSwingLastTrigger
-        < AUTO_SWING_TRIGGER_COOLDOWN then
-        return false
-    end
-
-    local button = GetAutoSwingButton()
-
-    if not button then
-        return false
-    end
-
-    if typeof(firesignal) ~= "function" then
-        warn("[AUTO SWING] Executor không hỗ trợ firesignal")
-        return false
-    end
-
-    AutoSwingBusy = true
-    AutoSwingLastTrigger = os.clock()
-
-    local ok, err = pcall(function()
-        firesignal(button.Activated)
-    end)
-
-    task.wait(0.35)
-
-    local enabled = IsAutoSwingOn()
-
-    AutoSwingBusy = false
-
-    if enabled then
-        print("[AUTO SWING] Đã tự bật Auto Swing")
-        return true
-    end
-
-    if not ok then
-        warn("[AUTO SWING] Không thể bật:", err)
-    end
-
-    return false
-end
-
-task.spawn(function()
-    while Running do
-        if IsPickaxeEquipped() and not IsAutoSwingOn() then
-            EnableAutoSwing()
-        end
-
-        task.wait(AUTO_SWING_CHECK_INTERVAL)
-    end
-end)
-
---========================================================
--- SHARED MOVEMENT LOCK
---========================================================
-
-local CollectBusy = false
-local CollectTarget = nil
-local CurrentFarmZone = nil
-
-local function CanAutoBreakMove()
-    return not CollectBusy
-end
-
---========================================================
--- EGG DATA
---========================================================
-
-local function GetEggHealth(egg)
-    if not egg then return nil end
-
-    local health = egg:GetAttribute("Health")
-
-    if typeof(health) == "number" then
-        return health
-    end
-
-    local value = egg:FindFirstChild("Health")
-
-    if value and (
-        value:IsA("NumberValue")
-        or value:IsA("IntValue")
-    ) then
-        return value.Value
-    end
-
-    return nil
-end
-
-local function IsLiveEgg(egg)
-    return egg
-        and egg:IsA("Model")
-        and egg.Parent
-        and egg.PrimaryPart
-        and (GetEggHealth(egg) or 0) > 0
-end
-
-local function ZoneAllowed(zone)
-    return CountSelected(Config.Zones) == 0
-        or IsSelected(Config.Zones, zone)
-end
-
-local function GetEggFolder(zoneName)
-    local root = workspace:FindFirstChild("Eggs")
-    return root and root:FindFirstChild(zoneName)
-end
-
-local function FindEggInZone(zoneName)
-    local folder = GetEggFolder(zoneName)
-    local playerRoot = GetRoot()
-
-    if not folder or not playerRoot then
-        return nil
-    end
-
-    local nearest
-    local nearestDistance = math.huge
-
-    for _, egg in ipairs(folder:GetChildren()) do
-        if IsLiveEgg(egg) then
-            local distance =
-                (egg:GetPivot().Position - playerRoot.Position).Magnitude
-
-            if distance < nearestDistance then
-                nearestDistance = distance
-                nearest = egg
-            end
-        end
-    end
-
-    return nearest
-end
-
-local function FindTargetEgg()
-    local folder = workspace:FindFirstChild("Eggs")
-    local playerRoot = GetRoot()
-
-    if not folder or not playerRoot then
-        return nil
-    end
-
-    local nearest
-    local nearestDistance = math.huge
-
-    for _, zoneFolder in ipairs(folder:GetChildren()) do
-        if ZoneAllowed(zoneFolder.Name) then
-            for _, egg in ipairs(zoneFolder:GetChildren()) do
-                if IsLiveEgg(egg) then
-                    local distance =
-                        (egg:GetPivot().Position - playerRoot.Position).Magnitude
-
-                    if distance < nearestDistance then
-                        nearestDistance = distance
-                        nearest = egg
-                    end
-                end
-            end
-        end
-    end
-
-    return nearest
-end
-
---========================================================
--- ZONE STREAMING
---========================================================
-
-local ZoneStageBusy = false
-
-local function GetZoneFolder(zoneName)
-    local map = workspace:FindFirstChild("Map")
-    local zones = map and map:FindFirstChild("Zones")
-
-    return zones and zones:FindFirstChild(zoneName)
-end
-
-local function FindPartRecursive(parent, name)
-    if not parent then return nil end
-
-    local found = parent:FindFirstChild(name)
-
-    if found and found:IsA("BasePart") then
-        return found
-    end
-
-    for _, obj in ipairs(parent:GetDescendants()) do
-        if obj.Name == name and obj:IsA("BasePart") then
-            return obj
-        end
-    end
-
-    return nil
-end
-
-local function GetZoneStagePosition(zoneName)
-    local zone = GetZoneFolder(zoneName)
-
-    if not zone then
-        warn("[ZONE] Không tìm thấy:", zoneName)
-        return nil
-    end
-
-    local eggArea = FindPartRecursive(zone, "EggArea")
-
-    if eggArea then
-        return eggArea.Position + Vector3.new(0, 8, 0)
-    end
-
-    local ground = FindPartRecursive(zone, "Ground")
-
-    if ground then
-        return ground.Position + Vector3.new(0, 10, 0)
-    end
-
-    local volume = FindPartRecursive(zone, "ZoneVolume")
-
-    if volume then
-        return volume.Position + Vector3.new(0, 8, 0)
-    end
-
-    local startZ = zone:GetAttribute("ZStart")
-    local endZ = zone:GetAttribute("ZEnd")
-
-    if typeof(startZ) == "number"
-        and typeof(endZ) == "number" then
-
-        return Vector3.new(0, 8, (startZ + endZ) / 2)
-    end
-
-    return nil
-end
-
-local function CountLiveEggs(zoneName)
-    local folder = GetEggFolder(zoneName)
-    if not folder then return 0 end
-
-    local count = 0
-
-    for _, egg in ipairs(folder:GetChildren()) do
-        if IsLiveEgg(egg) then
-            count += 1
-        end
-    end
-
-    return count
-end
-
-local function RequestZoneStream(position)
-    pcall(function()
-        Player:RequestStreamAroundAsync(position, 8)
-    end)
-end
-
-local function StageZone(zoneName)
-    if ZoneStageBusy or CollectBusy then
-        return false
-    end
-
-    ZoneStageBusy = true
-
-    local position = GetZoneStagePosition(zoneName)
-
-    if not position then
-        warn("[ZONE] Không xác định được vị trí:", zoneName)
-        ZoneStageBusy = false
-        return false
-    end
-
-    if not Teleport(position) then
-        ZoneStageBusy = false
-        return false
-    end
-
-    RequestZoneStream(position)
-
-    local start = os.clock()
-    local liveCount = 0
-
-    repeat
-        if CollectBusy then
-            ZoneStageBusy = false
-            return false
-        end
-
-        task.wait(0.25)
-        RequestZoneStream(position)
-        liveCount = CountLiveEggs(zoneName)
-
-    until liveCount > 0 or os.clock() - start >= 10
-
-    CurrentFarmZone = zoneName
-    ZoneStageBusy = false
-
-    return liveCount > 0
-end
-
-local function GetSelectedZonesOrdered()
-    local result = {}
-
-    for _, name in ipairs(ZONES) do
-        if IsSelected(Config.Zones, name) then
-            table.insert(result, name)
-        end
-    end
-
-    return result
-end
-
---========================================================
--- HERO DATA
---========================================================
-
-local function ReadHeroInfo(hero)
-    local rarity = "Unknown"
-    local income = 0
-
-    if not hero then
-        return rarity, income
-    end
-
-    local root = hero:FindFirstChild("HumanoidRootPart")
-    local info = root and root:FindFirstChild("HeroInfo")
-
-    if info then
-        local rarityFolder = info:FindFirstChild("Rarity")
-        local rarityLabel = rarityFolder
-            and rarityFolder:FindFirstChild("RarityLabel")
-
-        if rarityLabel and rarityLabel:IsA("TextLabel") then
-            rarity = NormalizeRarity(rarityLabel.Text)
-        end
-
-        local cashFolder = info:FindFirstChild("CashPerSecond")
-        local cashLabel = cashFolder
-            and cashFolder:FindFirstChild("Cash")
-
-        if cashLabel and cashLabel:IsA("TextLabel") then
-            income = ParseMoney(cashLabel.Text)
-        end
-    end
-
-    if rarity == "Unknown" then
-        rarity = NormalizeRarity(
-            hero:GetAttribute("Rarity")
-            or hero:GetAttribute("HeroRarity")
-            or "Unknown"
-        )
-    end
-
-    if income <= 0 then
-        local attrIncome =
-            hero:GetAttribute("CashPerSecond")
-            or hero:GetAttribute("Income")
-            or hero:GetAttribute("MoneyPerSecond")
-
-        if typeof(attrIncome) == "number" then
-            income = attrIncome
-        elseif attrIncome ~= nil then
-            income = ParseMoney(attrIncome)
-        end
-    end
-
-    return rarity, income
-end
-
-local function HeroAllowed(hero)
-    local rarity, income = ReadHeroInfo(hero)
-
-    if CountSelected(Config.CollectRarities) > 0 then
-        local matched = false
-
-        for selectedName, enabled in pairs(Config.CollectRarities) do
-            if enabled
-                and NormalizeRarity(selectedName) == rarity then
-
-                matched = true
-                break
-            end
-        end
-
-        if not matched then
-            return false
-        end
-    end
-
-    if Config.AutoCollectByMoney
-        and income < ParseMoney(Config.Income) then
-
-        return false
-    end
-
-    return true
-end
-
---========================================================
--- CARRY STATE
---========================================================
-
-local function IsCarrying()
-    local attr = Player:GetAttribute("Carrying")
-
-    if attr == true then
-        return true
-    end
-
-    if typeof(attr) == "string" and attr ~= "" then
-        return true
-    end
-
-    if typeof(attr) == "number" and attr > 0 then
-        return true
-    end
-
-    local char = GetCharacter()
-
-    if char and char:FindFirstChild("CarriedHero") then
-        return true
-    end
-
-    return false
-end
-
-local function WaitUntilNotCarrying(timeout)
-    local start = os.clock()
-
-    while os.clock() - start < timeout do
-        if not IsCarrying() then
-            return true
-        end
-
-        task.wait(0.2)
-    end
-
-    return not IsCarrying()
-end
-
---========================================================
--- COLLECT STATE
---========================================================
-
-local Processed = {}
-local CollectRetry = {}
-
---========================================================
--- AUTO COLLECT CANDIDATE CHECK
---========================================================
-
-local function HasCollectCandidate()
-    if not AutoCollect then
-        return false
-    end
-
-    local folder = workspace:FindFirstChild("HatchedHeroes")
-    if not folder then return false end
-
-    for _, hero in ipairs(folder:GetChildren()) do
-        if hero:IsA("Model")
-            and not Processed[hero]
-            and HeroAllowed(hero) then
-
-            local retryAt = CollectRetry[hero] or 0
-
-            if os.clock() >= retryAt then
-                local root = hero:FindFirstChild("HumanoidRootPart")
-                local prompt = root and root:FindFirstChild("StealPrompt")
-
-                if prompt
-                    and prompt:IsA("ProximityPrompt")
-                    and prompt.Enabled then
-
-                    return true
-                end
-            end
-        end
-    end
-
-    return false
-end
-
---========================================================
--- AUTO EQUIP BEST
---========================================================
-
-local AutoEquipBest = Config.AutoEquipBest == true
-local EquipBestPending = false
-local EquipBestBusy = false
-local LastEquipBest = 0
-local EQUIP_COOLDOWN = 10
-
-local function TriggerEquipBest()
-    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-    local actionRemote = remotes and remotes:FindFirstChild("Action")
-
-    if not actionRemote or not actionRemote:IsA("RemoteEvent") then
-        return false
-    end
-
-    local ok = pcall(function()
-        actionRemote:FireServer("EquipBest")
-    end)
-
-    return ok
-end
-
---========================================================
--- AUTO SELL - SETTINGS
---========================================================
-
-local AutoSell = Config.AutoSell == true
-
-local AUTO_SELL_DELAY = 1.2
-local AUTO_SELL_SUCCESS_INTERVAL = 30
-local AUTO_SELL_NO_TARGET_DELAY = 60
-local AUTO_SELL_MISSING_DATA_DELAY = 90
-
-local AutoSellBusy = false
-local AutoSellStatusText = "Auto Sell đang tắt"
-local AutoSellLastSold = 0
-
---========================================================
--- AUTO SELL - GET GAME DATA
---========================================================
-
-local function GetHeroData()
-    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-    local getData = remotes and remotes:FindFirstChild("GetData")
-
-    if not getData then
-        return nil
-    end
-
-    local ok, data = pcall(function()
-        return getData:InvokeServer()
-    end)
-
-    if not ok or type(data) ~= "table" then
-        return nil
-    end
-
-    if type(data.Heroes) ~= "table" then
-        return nil
-    end
-
-    return data.Heroes
-end
-
---========================================================
--- AUTO SELL - READ EQUIPPED INCOME
---========================================================
-
-local function GetEquippedIncome(heroes)
-    local playerGui = Player:FindFirstChild("PlayerGui")
-    local activeGui = playerGui
-        and playerGui:FindFirstChild("8/8 Active")
-
-    local container = activeGui
-        and activeGui:FindFirstChild("Container")
-
-    local panel = container
-        and container:FindFirstChild("Panel")
-
-    local petList = panel
-        and panel:FindFirstChild("PetList")
-
-    if not petList then
-        return nil, 0
-    end
-
-    local minimum = math.huge
-    local equippedCount = 0
-    local missing = 0
-
-    for _, pet in pairs(heroes) do
-        if type(pet) == "table" then
-            local slot = tonumber(pet.Slot) or 0
-
-            if slot > 0 then
-                equippedCount += 1
-
-                local uid = tostring(pet.Uid or "")
-                local row = petList:FindFirstChild("Pet_" .. uid)
-                local incomeLabel = row
-                    and row:FindFirstChild("Income")
-
-                local income = nil
-
-                if incomeLabel and incomeLabel:IsA("TextLabel") then
-                    income = ParseMoney(incomeLabel.Text)
-                end
-
-                if income and income > 0 then
-                    if income < minimum then
-                        minimum = income
-                    end
-                else
-                    missing += 1
-                end
-            end
-        end
-    end
-
-    if equippedCount == 0 or missing > 0 then
-        return nil, equippedCount
-    end
-
-    if minimum == math.huge then
-        return nil, equippedCount
-    end
-
-    return minimum, equippedCount
-end
-
---========================================================
--- AUTO SELL - SCAN SELL SHOP
---========================================================
-
-local function GetSellShop()
-    local playerGui = Player:FindFirstChild("PlayerGui")
-    local sellShop = playerGui and playerGui:FindFirstChild("SellShop")
-
-    local container = sellShop
-        and sellShop:FindFirstChild("Container")
-
-    local content = container
-        and container:FindFirstChild("Content")
-
-    local scroll = content
-        and content:FindFirstChild("HeroScroll")
-
-    return sellShop, scroll
-end
-
-local function ScanSellShopIncomes()
-    local sellShop, scroll = GetSellShop()
-
-    if not sellShop or not scroll then
-        return nil
-    end
-
-    local oldPosition = scroll.CanvasPosition
-    local incomeMap = {}
-
-    local function CollectVisibleRows()
-        for _, row in ipairs(scroll:GetChildren()) do
-            local uid = row.Name:match("^Hero_(%d+)$")
-            local incomeLabel = row:FindFirstChild("Income")
-
-            if uid
-                and incomeLabel
-                and incomeLabel:IsA("TextLabel") then
-
-                local income = ParseMoney(incomeLabel.Text)
-
-                if income > 0 then
-                    incomeMap[uid] = income
-                end
-            end
-        end
-    end
-
-    local lastCanvasHeight = -1
-    local stableBottom = 0
-
-    for step = 1, 100 do
-        if not AutoSell or not Running then
-            break
-        end
-
-        local canvasHeight = scroll.AbsoluteCanvasSize.Y
-        local viewportHeight = scroll.AbsoluteSize.Y
-
-        local maxY = math.max(0, canvasHeight - viewportHeight)
-        local stride = math.max(100, viewportHeight - 100)
-
-        local targetY = math.min((step - 1) * stride, maxY)
-
-        pcall(function()
-            scroll.CanvasPosition = Vector2.new(0, targetY)
-        end)
-
-        task.wait(0.3)
-        CollectVisibleRows()
-
-        local newCanvasHeight = scroll.AbsoluteCanvasSize.Y
-        local newMaxY = math.max(
-            0,
-            newCanvasHeight - scroll.AbsoluteSize.Y
-        )
-
-        if scroll.CanvasPosition.Y >= newMaxY - 5 then
-            if newCanvasHeight == lastCanvasHeight then
-                stableBottom += 1
-            else
-                stableBottom = 0
-            end
-
-            lastCanvasHeight = newCanvasHeight
-
-            if stableBottom >= 3 then
-                task.wait(0.4)
-                CollectVisibleRows()
-                break
-            end
-        else
-            stableBottom = 0
-        end
-    end
+local function saveConfig()
+    if type(writefile) ~= "function" then return end
 
     pcall(function()
-        scroll.CanvasPosition = oldPosition
+        writefile(ConfigFile,HttpService:JSONEncode({
+            AutoBreak = AutoBreak,
+            SelectedZones = SelectedZones
+        }))
     end)
-
-    return incomeMap
 end
 
---========================================================
--- AUTO SELL - SELL REMOTE
---========================================================
-
-local function SellHero(uid)
-    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-    local actionRemote = remotes and remotes:FindFirstChild("Action")
-
-    if not actionRemote or not actionRemote:IsA("RemoteEvent") then
-        return false
+local function loadConfig()
+    if type(isfile) ~= "function"
+        or type(readfile) ~= "function"
+        or not isfile(ConfigFile) then
+        return
     end
 
-    local ok = pcall(function()
-        actionRemote:FireServer("SellHero", tostring(uid))
+    local ok,data = pcall(function()
+        return HttpService:JSONDecode(readfile(ConfigFile))
     end)
 
-    return ok
+    if not ok or type(data) ~= "table" then return end
+
+    if type(data.SelectedZones) == "table" then
+        for _,zone in ipairs(ZoneOptions) do
+            if data.SelectedZones[zone] ~= nil then
+                SelectedZones[zone] = data.SelectedZones[zone] == true
+            end
+        end
+    end
+
+    AutoBreak = data.AutoBreak == true
 end
 
---========================================================
--- AUTO SELL - ONE SCAN CYCLE
---========================================================
-
-local function RunAutoSellCycle()
-    if AutoSellBusy or not AutoSell or not Running then
-        return AUTO_SELL_NO_TARGET_DELAY
-    end
-
-    AutoSellBusy = true
-
-    local nextDelay = AUTO_SELL_NO_TARGET_DELAY
-
-    local ok, err = pcall(function()
-        local heroes = GetHeroData()
-
-        if not heroes then
-            AutoSellStatusText = "Không đọc được dữ liệu pet"
-            nextDelay = AUTO_SELL_MISSING_DATA_DELAY
-            return
-        end
-
-        local threshold, equippedCount = GetEquippedIncome(heroes)
-
-        if not threshold then
-            AutoSellStatusText = "Không xác định được ngưỡng Income"
-            nextDelay = AUTO_SELL_MISSING_DATA_DELAY
-            return
-        end
-
-        AutoSellStatusText =
-            "Ngưỡng: " .. tostring(threshold) .. "/s"
-
-        local incomeMap = ScanSellShopIncomes()
-
-        if not incomeMap then
-            AutoSellStatusText = "Không quét được SellShop"
-            nextDelay = AUTO_SELL_MISSING_DATA_DELAY
-            return
-        end
-
-        if not AutoSell or not Running then
-            return
-        end
-
-        heroes = GetHeroData()
-
-        if not heroes then
-            AutoSellStatusText = "Không đọc lại được dữ liệu pet"
-            nextDelay = AUTO_SELL_MISSING_DATA_DELAY
-            return
-        end
-
-        threshold, equippedCount = GetEquippedIncome(heroes)
-
-        if not threshold then
-            AutoSellStatusText = "Không xác định được ngưỡng mới"
-            nextDelay = AUTO_SELL_MISSING_DATA_DELAY
-            return
-        end
-
-        local sellList = {}
-        local equippedUid = {}
-
-        for _, pet in pairs(heroes) do
-            if type(pet) == "table" then
-                local uid = tostring(pet.Uid or "")
-                local slot = tonumber(pet.Slot) or 0
-
-                if slot > 0 then
-                    equippedUid[uid] = true
-                elseif uid ~= "" then
-                    local income = incomeMap[uid]
-
-                    if income and income < threshold then
-                        table.insert(sellList, {
-                            Uid = uid,
-                            Id = pet.Id,
-                            Income = income
-                        })
-                    end
-                end
-            end
-        end
-
-        table.sort(sellList, function(a, b)
-            return a.Income < b.Income
-        end)
-
-        if #sellList == 0 then
-            AutoSellStatusText = "Không có pet dưới ngưỡng"
-            nextDelay = AUTO_SELL_NO_TARGET_DELAY
-            return
-        end
-
-        local sold = 0
-        local failedVerification = false
-
-        for _, pet in ipairs(sellList) do
-            if not AutoSell or not Running then
-                break
-            end
-
-            local latestHeroes = GetHeroData()
-
-            if not latestHeroes then
-                failedVerification = true
-                break
-            end
-
-            local stillExists = false
-            local isEquipped = false
-
-            for _, currentPet in pairs(latestHeroes) do
-                if type(currentPet) == "table"
-                    and tostring(currentPet.Uid) == pet.Uid then
-
-                    stillExists = true
-                    isEquipped =
-                        (tonumber(currentPet.Slot) or 0) > 0
-
-                    break
-                end
-            end
-
-            if stillExists
-                and not isEquipped
-                and not equippedUid[pet.Uid]
-                and pet.Income < threshold then
-
-                if SellHero(pet.Uid) then
-                    sold += 1
-                    AutoSellLastSold = os.clock()
-
-                    AutoSellStatusText =
-                        "Đã gửi bán " .. sold .. "/" .. #sellList
-
-                    task.wait(AUTO_SELL_DELAY)
-                end
-            end
-        end
-
-        if failedVerification then
-            AutoSellStatusText = "Không xác minh được trạng thái pet"
-            nextDelay = AUTO_SELL_MISSING_DATA_DELAY
-            return
-        end
-
-        if sold > 0 then
-            AutoSellStatusText =
-                "Chu kỳ xong - đã bán: " .. sold
-
-            nextDelay = AUTO_SELL_SUCCESS_INTERVAL
-        else
-            AutoSellStatusText =
-                "Không có pet đủ điều kiện bán"
-
-            nextDelay = AUTO_SELL_NO_TARGET_DELAY
-        end
-    end)
-
-    if not ok then
-        AutoSellStatusText = "Auto Sell gặp lỗi"
-        nextDelay = AUTO_SELL_MISSING_DATA_DELAY
-    end
-
-    AutoSellBusy = false
-
-    return nextDelay
-end
+loadConfig()
 
 --========================================================
--- AUTO COLLECT - ONE HERO AT A TIME
+-- GUI
 --========================================================
 
-local function TryCollect(hero)
-    if CollectBusy then return false end
-    if not hero or not hero.Parent then return false end
-
-    CollectBusy = true
-    CollectTarget = hero
-
-    local success = false
-
-    local ok, err = pcall(function()
-        if IsCarrying() then
-            TeleportHome()
-            WaitUntilNotCarrying(10)
-        end
-
-        if not hero.Parent then
-            return
-        end
-
-        local root = hero:FindFirstChild("HumanoidRootPart")
-        local prompt = root and root:FindFirstChild("StealPrompt")
-
-        if not root
-            or not prompt
-            or not prompt:IsA("ProximityPrompt")
-            or not prompt.Enabled then
-
-            return
-        end
-
-        Teleport(root.Position + Vector3.new(0, 0, 3))
-        task.wait(0.5)
-
-        if not hero.Parent
-            or not prompt.Parent
-            or not prompt.Enabled then
-
-            return
-        end
-
-        if typeof(fireproximityprompt) ~= "function" then
-            return
-        end
-
-        local fired = pcall(function()
-            fireproximityprompt(prompt)
-        end)
-
-        if not fired then
-            return
-        end
-
-        local start = os.clock()
-        local carryingSeen = false
-        local promptChanged = false
-
-        while os.clock() - start < 7 do
-            task.wait(0.15)
-
-            if IsCarrying() then
-                carryingSeen = true
-                break
-            end
-
-            if not hero.Parent
-                or not prompt.Parent
-                or not prompt.Enabled then
-
-                promptChanged = true
-                break
-            end
-        end
-
-        if IsCarrying() then
-            carryingSeen = true
-        end
-
-        if carryingSeen or promptChanged then
-            success = true
-
-            TeleportHome()
-
-            if carryingSeen then
-                WaitUntilNotCarrying(15)
-            else
-                task.wait(1.5)
-            end
-
-            task.wait(0.5)
-        end
-    end)
-
-    if success then
-        Processed[hero] = true
-        CollectRetry[hero] = nil
-
-        if AutoEquipBest then
-            EquipBestPending = true
-        end
-    else
-        CollectRetry[hero] = os.clock() + 3
-    end
-
-    CollectTarget = nil
-    CollectBusy = false
-
-    return success
-end
-
---========================================================
--- AUTO BREAK LOOP
---========================================================
-
-task.spawn(function()
-    local zoneIndex = 1
-    local currentZone = nil
-
-    while Running do
-        if AutoBreak and CanAutoBreakMove() then
-            local selectedCount = CountSelected(Config.Zones)
-
-            if selectedCount == 0 then
-                currentZone = nil
-                CurrentFarmZone = nil
-
-                local egg = FindTargetEgg()
-
-                if egg and IsLiveEgg(egg) and CanAutoBreakMove() then
-                    local targetPosition =
-                        egg:GetPivot().Position + Vector3.new(0, 0, 5)
-
-                    if CanAutoBreakMove() then
-                        Teleport(targetPosition)
-                    end
-
-                    if CanAutoBreakMove() then
-                        EquipPickaxe()
-
-                        if PickaxeModule then
-                            pcall(function()
-                                PickaxeModule.Swing()
-                            end)
-                        end
-                    end
-                end
-            else
-                local selectedZones = GetSelectedZonesOrdered()
-
-                if #selectedZones == 0 then
-                    task.wait(0.3)
-                else
-                    if zoneIndex > #selectedZones then
-                        zoneIndex = 1
-                    end
-
-                    local zoneName = selectedZones[zoneIndex]
-
-                    if currentZone ~= zoneName then
-                        if CanAutoBreakMove() then
-                            currentZone = zoneName
-                            CurrentFarmZone = zoneName
-                            StageZone(zoneName)
-                        end
-                    end
-
-                    if CanAutoBreakMove() then
-                        local egg = FindEggInZone(zoneName)
-
-                        if egg and IsLiveEgg(egg) then
-                            local targetPosition =
-                                egg:GetPivot().Position + Vector3.new(0, 0, 5)
-
-                            if CanAutoBreakMove() then
-                                Teleport(targetPosition)
-                            end
-
-                            if CanAutoBreakMove() then
-                                EquipPickaxe()
-
-                                if PickaxeModule then
-                                    pcall(function()
-                                        PickaxeModule.Swing()
-                                    end)
-                                end
-                            end
-                        else
-                            task.wait(1)
-
-                            if CanAutoBreakMove()
-                                and CountLiveEggs(zoneName) == 0 then
-
-                                zoneIndex += 1
-                                currentZone = nil
-                                task.wait(0.3)
-                            end
-                        end
-                    end
-                end
-            end
-        end
-
-        task.wait(0.15)
-    end
-end)
-
---========================================================
--- AUTO COLLECT LOOP
---========================================================
-
-task.spawn(function()
-    while Running do
-        if AutoCollect and not CollectBusy then
-            local folder = workspace:FindFirstChild("HatchedHeroes")
-            local candidate = nil
-
-            if folder then
-                for _, hero in ipairs(folder:GetChildren()) do
-                    if hero:IsA("Model")
-                        and not Processed[hero]
-                        and HeroAllowed(hero) then
-
-                        local retryAt = CollectRetry[hero] or 0
-
-                        if os.clock() >= retryAt then
-                            local root =
-                                hero:FindFirstChild("HumanoidRootPart")
-
-                            local prompt =
-                                root and root:FindFirstChild("StealPrompt")
-
-                            if prompt
-                                and prompt:IsA("ProximityPrompt")
-                                and prompt.Enabled then
-
-                                candidate = hero
-                                break
-                            end
-                        end
-                    end
-                end
-            end
-
-            if candidate and not CollectBusy then
-                TryCollect(candidate)
-            end
-
-            for hero in pairs(Processed) do
-                if not hero or not hero.Parent then
-                    Processed[hero] = nil
-                end
-            end
-
-            for hero in pairs(CollectRetry) do
-                if not hero or not hero.Parent then
-                    CollectRetry[hero] = nil
-                end
-            end
-        end
-
-        task.wait(0.25)
-    end
-end)
-
---========================================================
--- AUTO EQUIP BEST LOOP
---========================================================
-
-task.spawn(function()
-    while Running do
-        if AutoEquipBest
-            and EquipBestPending
-            and not EquipBestBusy
-            and not CollectBusy
-            and not IsCarrying() then
-
-            EquipBestBusy = true
-
-            local waitStart = os.clock()
-            local queueClear = false
-
-            while Running and os.clock() - waitStart < 2 do
-                if CollectBusy or IsCarrying() then
-                    queueClear = false
-                    break
-                end
-
-                if HasCollectCandidate() then
-                    queueClear = false
-                    break
-                end
-
-                queueClear = true
-                task.wait(0.2)
-            end
-
-            if Running
-                and queueClear
-                and AutoEquipBest
-                and not CollectBusy
-                and not IsCarrying()
-                and not HasCollectCandidate()
-                and os.clock() - LastEquipBest >= EQUIP_COOLDOWN then
-
-                local success = TriggerEquipBest()
-
-                if success then
-                    LastEquipBest = os.clock()
-                    EquipBestPending = false
-                end
-            end
-
-            EquipBestBusy = false
-        end
-
-        task.wait(0.25)
-    end
-end)
-
---========================================================
--- AUTO SELL LOOP
---========================================================
-
-task.spawn(function()
-    while Running do
-        if AutoSell and not AutoSellBusy then
-            local nextDelay = RunAutoSellCycle()
-            local start = os.clock()
-
-            while Running
-                and AutoSell
-                and os.clock() - start < nextDelay do
-
-                task.wait(0.25)
-            end
-        else
-            task.wait(0.5)
-        end
-    end
-end)
-
---========================================================
--- GUI THEME
---========================================================
-
-local Theme = {
-    Background = Color3.fromRGB(16, 17, 21),
-    Panel = Color3.fromRGB(24, 25, 30),
-    Panel2 = Color3.fromRGB(31, 32, 38),
-    Border = Color3.fromRGB(55, 57, 65),
-    Text = Color3.fromRGB(235, 236, 241),
-    Muted = Color3.fromRGB(160, 163, 173),
-    Green = Color3.fromRGB(63, 174, 112),
-    Red = Color3.fromRGB(190, 70, 70)
-}
+local old = PlayerGui:FindFirstChild("AlexandriaFarm")
+if old then old:Destroy() end
 
 local Gui = Instance.new("ScreenGui")
-Gui.Name = "HeroEggsFarmV249"
+Gui.Name = "AlexandriaFarm"
 Gui.ResetOnSpawn = false
-Gui.IgnoreGuiInset = true
-Gui.ZIndexBehavior = Enum.ZIndexBehavior.Global
-Gui.DisplayOrder = 999
-Gui.Parent = CoreGui
+Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+Gui.Parent = PlayerGui
 
-local function Corner(obj, radius)
+local Main = Instance.new("Frame")
+Main.Name = "Main"
+Main.Size = UDim2.fromOffset(810,525)
+Main.Position = UDim2.new(0.5,-405,0.5,-262)
+Main.BackgroundColor3 = Color3.fromRGB(15,15,17)
+Main.BorderSizePixel = 0
+Main.Parent = Gui
+
+local function corner(obj,r)
     local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, radius or 8)
+    c.CornerRadius = UDim.new(0,r or 6)
     c.Parent = obj
 end
 
-local function Stroke(obj)
+local function outline(obj)
     local s = Instance.new("UIStroke")
-    s.Color = Theme.Border
+    s.Color = Color3.fromRGB(45,45,50)
     s.Thickness = 1
     s.Parent = obj
 end
 
-local function Label(parent, text, size, position, fontSize, color)
+local function label(parent,txt,size,pos,textSize,color)
     local l = Instance.new("TextLabel")
     l.BackgroundTransparency = 1
+    l.Text = txt
     l.Size = size
-    l.Position = position
-    l.Text = text
-    l.TextColor3 = color or Theme.Text
-    l.Font = Enum.Font.Gotham
-    l.TextSize = fontSize or 14
+    l.Position = pos
+    l.Font = Enum.Font.GothamBold
+    l.TextSize = textSize or 12
+    l.TextColor3 = color or Color3.fromRGB(225,225,230)
     l.TextXAlignment = Enum.TextXAlignment.Left
-    l.TextYAlignment = Enum.TextYAlignment.Center
     l.Parent = parent
-
     return l
 end
 
-local function Button(parent, text, size, position)
+local function button(parent,txt,size,pos)
     local b = Instance.new("TextButton")
     b.Size = size
-    b.Position = position
-    b.BackgroundColor3 = Theme.Panel2
-    b.Text = text
-    b.TextColor3 = Theme.Text
-    b.Font = Enum.Font.Gotham
-    b.TextSize = 14
+    b.Position = pos
+    b.BackgroundColor3 = Color3.fromRGB(27,27,30)
     b.BorderSizePixel = 0
-    b.AutoButtonColor = true
+    b.Text = txt
+    b.TextColor3 = Color3.fromRGB(225,225,230)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 12
     b.Parent = parent
-
-    Corner(b, 6)
-
+    corner(b,5)
     return b
 end
 
-local function Panel(parent, title, size, position)
-    local p = Instance.new("Frame")
-    p.Size = size
-    p.Position = position
-    p.BackgroundColor3 = Theme.Panel
-    p.BorderSizePixel = 0
-    p.Parent = parent
+local Sidebar = Instance.new("Frame")
+Sidebar.Size = UDim2.new(0,200,1,0)
+Sidebar.BackgroundColor3 = Color3.fromRGB(17,17,19)
+Sidebar.BorderSizePixel = 0
+Sidebar.Parent = Main
+corner(Sidebar,8)
 
-    Corner(p, 10)
-    Stroke(p)
+label(Sidebar,"Λ  Alexandria",UDim2.new(1,-20,0,35),UDim2.fromOffset(18,8),14)
 
-    Label(
-        p,
-        title,
-        UDim2.new(1, -20, 0, 38),
-        UDim2.new(0, 13, 0, 0),
-        14,
-        Theme.Text
-    )
+local Search = Instance.new("TextBox")
+Search.Size = UDim2.new(1,-25,0,32)
+Search.Position = UDim2.fromOffset(12,58)
+Search.BackgroundColor3 = Color3.fromRGB(24,24,27)
+Search.BorderSizePixel = 0
+Search.PlaceholderText = "⌕  Search"
+Search.Text = ""
+Search.TextColor3 = Color3.new(1,1,1)
+Search.PlaceholderColor3 = Color3.fromRGB(125,125,130)
+Search.Font = Enum.Font.GothamBold
+Search.TextSize = 12
+Search.Parent = Sidebar
+corner(Search,6)
 
-    local line = Instance.new("Frame")
-    line.Size = UDim2.new(1, 0, 0, 1)
-    line.Position = UDim2.new(0, 0, 0, 38)
-    line.BackgroundColor3 = Theme.Border
-    line.BorderSizePixel = 0
-    line.Parent = p
-
-    return p
-end
-
---========================================================
--- MAIN WINDOW
---========================================================
-
-local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(720, 475)
-Main.Position = UDim2.new(0.5, -360, 0.5, -237)
-Main.BackgroundColor3 = Theme.Background
-Main.BorderSizePixel = 0
-Main.Parent = Gui
-
-Corner(Main, 12)
-Stroke(Main)
-
-local Header = Instance.new("Frame")
-Header.Size = UDim2.new(1, 0, 0, 48)
-Header.BackgroundColor3 = Theme.Background
-Header.BorderSizePixel = 0
-Header.Parent = Main
-
-Label(
-    Header,
-    "HERO EGGS FARM",
-    UDim2.new(0, 230, 1, 0),
-    UDim2.new(0, 15, 0, 0),
-    17,
-    Theme.Text
-)
-
-local Minimize = Button(
-    Header,
-    "—",
-    UDim2.fromOffset(30, 30),
-    UDim2.new(1, -76, 0, 9)
-)
-
-local Close = Button(
-    Header,
-    "×",
-    UDim2.fromOffset(30, 30),
-    UDim2.new(1, -39, 0, 9)
-)
-
---========================================================
--- NAVIGATION
---========================================================
-
-local Nav = Instance.new("Frame")
-Nav.Size = UDim2.new(1, -28, 0, 40)
-Nav.Position = UDim2.new(0, 14, 0, 50)
-Nav.BackgroundColor3 = Theme.Panel2
-Nav.Parent = Main
-
-Corner(Nav, 7)
-
-local FarmTab = Button(
-    Nav,
-    "Farm",
-    UDim2.fromOffset(100, 32),
-    UDim2.new(0, 4, 0, 4)
-)
-
-local PetTab = Button(
-    Nav,
-    "Pet",
-    UDim2.fromOffset(100, 32),
-    UDim2.new(0, 108, 0, 4)
-)
-
-local ConfigTab = Button(
-    Nav,
-    "Config",
-    UDim2.fromOffset(100, 32),
-    UDim2.new(0, 212, 0, 4)
-)
-
-local Pages = Instance.new("Frame")
-Pages.Size = UDim2.new(1, -28, 1, -110)
-Pages.Position = UDim2.new(0, 14, 0, 105)
-Pages.BackgroundTransparency = 1
-Pages.Parent = Main
+local Content = Instance.new("Frame")
+Content.Position = UDim2.fromOffset(201,0)
+Content.Size = UDim2.new(1,-201,1,0)
+Content.BackgroundTransparency = 1
+Content.Parent = Main
 
 local FarmPage = Instance.new("Frame")
-FarmPage.Size = UDim2.fromScale(1, 1)
+FarmPage.Size = UDim2.new(1,0,1,0)
 FarmPage.BackgroundTransparency = 1
-FarmPage.Parent = Pages
+FarmPage.Parent = Content
 
-local PetPage = Instance.new("Frame")
-PetPage.Size = UDim2.fromScale(1, 1)
-PetPage.BackgroundTransparency = 1
-PetPage.Visible = false
-PetPage.Parent = Pages
+local SettingsPage = Instance.new("Frame")
+SettingsPage.Size = UDim2.new(1,0,1,0)
+SettingsPage.BackgroundTransparency = 1
+SettingsPage.Visible = false
+SettingsPage.Parent = Content
 
-local ConfigPage = Instance.new("Frame")
-ConfigPage.Size = UDim2.fromScale(1, 1)
-ConfigPage.BackgroundTransparency = 1
-ConfigPage.Visible = false
-ConfigPage.Parent = Pages
+local function panel(parent,title,pos,size)
+    local p = Instance.new("Frame")
+    p.Position = pos
+    p.Size = size
+    p.BackgroundColor3 = Color3.fromRGB(17,17,19)
+    p.BorderSizePixel = 0
+    p.Parent = parent
+    corner(p,8)
+    outline(p)
 
---========================================================
--- FLOATING DROPDOWN
---========================================================
+    local h = button(
+        p,
+        title.."                         ⌃",
+        UDim2.new(1,0,0,31),
+        UDim2.fromOffset(0,0)
+    )
+    h.TextXAlignment = Enum.TextXAlignment.Left
 
-local OpenDropdown = nil
+    return p,h
+end
 
-local function CloseDropdown()
-    if OpenDropdown then
-        if OpenDropdown.Popup then
-            OpenDropdown.Popup.Visible = false
-        end
+local function makeToggle(parent,txt,y)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1,-20,0,25)
+    b.Position = UDim2.fromOffset(10,y)
+    b.BackgroundTransparency = 1
+    b.Text = ""
+    b.Parent = parent
 
-        OpenDropdown = nil
+    local box = Instance.new("Frame")
+    box.Size = UDim2.fromOffset(15,15)
+    box.Position = UDim2.fromOffset(0,5)
+    box.BackgroundColor3 = Color3.fromRGB(17,17,19)
+    box.Parent = b
+    corner(box,3)
+
+    local edge = Instance.new("UIStroke")
+    edge.Color = Color3.fromRGB(150,150,155)
+    edge.Parent = box
+
+    label(b,txt,UDim2.new(1,-24,1,0),UDim2.fromOffset(24,0),12)
+
+    local function set(value)
+        box.BackgroundColor3 = value
+            and Color3.fromRGB(245,245,245)
+            or Color3.fromRGB(17,17,19)
+    end
+
+    return b,set
+end
+
+local MenuFarm = button(
+    Sidebar,"⚒   Farm",
+    UDim2.new(1,-22,0,30),
+    UDim2.fromOffset(11,105)
+)
+MenuFarm.BackgroundColor3 = Color3.fromRGB(29,29,33)
+MenuFarm.TextXAlignment = Enum.TextXAlignment.Left
+
+local MenuSettings = button(
+    Sidebar,"⚙   Settings",
+    UDim2.new(1,-22,0,30),
+    UDim2.fromOffset(11,139)
+)
+MenuSettings.BackgroundTransparency = 1
+MenuSettings.TextXAlignment = Enum.TextXAlignment.Left
+
+label(Sidebar,"◯  Discord",UDim2.new(1,-20,0,25),UDim2.fromOffset(24,425),12)
+label(Sidebar,"👤   noend285",UDim2.new(1,-20,0,22),UDim2.fromOffset(22,475),12)
+
+local Top = button(
+    Content,"▢     Farm                         ﹀",
+    UDim2.fromOffset(210,36),
+    UDim2.fromOffset(13,15)
+)
+Top.TextXAlignment = Enum.TextXAlignment.Left
+
+label(Content,"Farm",UDim2.fromOffset(200,22),UDim2.fromOffset(14,57),12)
+
+MenuFarm.MouseButton1Click:Connect(function()
+    FarmPage.Visible = true
+    SettingsPage.Visible = false
+    Top.Text = "▢     Farm                         ﹀"
+end)
+
+MenuSettings.MouseButton1Click:Connect(function()
+    FarmPage.Visible = false
+    SettingsPage.Visible = true
+    Top.Text = "⚙     Settings                    ﹀"
+end)
+
+local StatusPanel,StatusHeader = panel(
+    FarmPage,"⌁  Status",
+    UDim2.fromOffset(13,88),
+    UDim2.fromOffset(283,32)
+)
+
+local StatusText = label(
+    StatusPanel,"Status: Stopped",
+    UDim2.new(1,-20,0,25),
+    UDim2.fromOffset(12,36),11,
+    Color3.fromRGB(170,170,175)
+)
+StatusText.Visible = false
+
+local StatusOpen = false
+StatusHeader.MouseButton1Click:Connect(function()
+    StatusOpen = not StatusOpen
+    StatusPanel.Size = UDim2.fromOffset(283,StatusOpen and 68 or 32)
+    StatusText.Visible = StatusOpen
+end)
+
+local function setStatus(txt)
+    if StatusText and StatusText.Parent then
+        StatusText.Text = "Status: "..tostring(txt)
     end
 end
 
-local function ShowPage(page)
-    CloseDropdown()
+local BreakPanel = panel(
+    FarmPage,"⚒  Auto Break",
+    UDim2.fromOffset(13,128),
+    UDim2.fromOffset(283,190)
+)
 
-    FarmPage.Visible = page == "Farm"
-    PetPage.Visible = page == "Pet"
-    ConfigPage.Visible = page == "Config"
+local BreakButton,SetBreakVisual = makeToggle(
+    BreakPanel,"Auto Break",39
+)
+
+label(
+    BreakPanel,"Zones",
+    UDim2.new(1,-20,0,18),
+    UDim2.fromOffset(12,70),11
+)
+
+local ZoneDisplay = button(
+    BreakPanel,"All Zones Selected     ﹀",
+    UDim2.new(1,-20,0,25),
+    UDim2.fromOffset(10,90)
+)
+ZoneDisplay.TextXAlignment = Enum.TextXAlignment.Left
+
+local ZoneList = Instance.new("ScrollingFrame")
+ZoneList.Size = UDim2.fromOffset(263,180)
+ZoneList.BackgroundColor3 = Color3.fromRGB(23,23,26)
+ZoneList.BorderSizePixel = 0
+ZoneList.ScrollBarThickness = 5
+ZoneList.Visible = false
+ZoneList.ZIndex = 50
+ZoneList.Parent = Main
+corner(ZoneList,5)
+outline(ZoneList)
+
+local ZoneLayout = Instance.new("UIListLayout")
+ZoneLayout.Padding = UDim.new(0,2)
+ZoneLayout.Parent = ZoneList
+
+local function refreshZoneText()
+    local selected = {}
+
+    for _,z in ipairs(ZoneOptions) do
+        if SelectedZones[z] then
+            table.insert(selected,z)
+        end
+    end
+
+    ZoneDisplay.Text = #selected == #ZoneOptions
+        and "All Zones Selected     ﹀"
+        or (#selected == 0 and "No Zone Selected     ﹀"
+        or tostring(#selected).." Zones Selected     ﹀")
 end
 
-FarmTab.MouseButton1Click:Connect(function()
-    ShowPage("Farm")
-end)
-
-PetTab.MouseButton1Click:Connect(function()
-    ShowPage("Pet")
-end)
-
-ConfigTab.MouseButton1Click:Connect(function()
-    ShowPage("Config")
-end)
-
---========================================================
--- MULTI SELECT DROPDOWN
---========================================================
-
-local function CreateMultiSelect(parent, title, items, selected, y)
-    local area = Instance.new("Frame")
-    area.Size = UDim2.new(1, -20, 0, 70)
-    area.Position = UDim2.new(0, 10, 0, y)
-    area.BackgroundTransparency = 1
-    area.Parent = parent
-
-    Label(
-        area,
-        title,
-        UDim2.new(1, 0, 0, 23),
-        UDim2.new(0, 0, 0, 0),
-        13,
-        Theme.Muted
+for i,zone in ipairs(ZoneOptions) do
+    local zbtn = button(
+        ZoneList,
+        (SelectedZones[zone] and "■  " or "□  ")..zone,
+        UDim2.new(1,-8,0,26),
+        UDim2.fromOffset(4,0)
     )
+    zbtn.LayoutOrder = i
+    zbtn.ZIndex = 51
+    zbtn.TextXAlignment = Enum.TextXAlignment.Left
 
-    local dropdown = Button(
-        area,
-        "",
-        UDim2.new(1, 0, 0, 35),
-        UDim2.new(0, 0, 0, 25)
-    )
-
-    dropdown.TextXAlignment = Enum.TextXAlignment.Left
-
-    local popup = Instance.new("Frame")
-    popup.Size = UDim2.fromOffset(300, 190)
-    popup.BackgroundColor3 = Color3.fromRGB(29, 31, 38)
-    popup.BorderSizePixel = 0
-    popup.Visible = false
-    popup.ZIndex = 100
-    popup.Parent = Gui
-    popup.ClipsDescendants = true
-
-    Corner(popup, 8)
-    Stroke(popup)
-
-    local popupHeader = Instance.new("Frame")
-    popupHeader.Size = UDim2.new(1, 0, 0, 32)
-    popupHeader.BackgroundColor3 = Color3.fromRGB(38, 40, 48)
-    popupHeader.BorderSizePixel = 0
-    popupHeader.ZIndex = 101
-    popupHeader.Parent = popup
-
-    local popupTitle = Label(
-        popupHeader,
-        title,
-        UDim2.new(1, -48, 1, 0),
-        UDim2.new(0, 10, 0, 0),
-        12,
-        Theme.Text
-    )
-    popupTitle.ZIndex = 102
-    popupTitle.TextTruncate = Enum.TextTruncate.AtEnd
-
-    local popupClose = Instance.new("TextButton")
-    popupClose.Size = UDim2.fromOffset(27, 25)
-    popupClose.Position = UDim2.new(1, -31, 0, 3)
-    popupClose.BackgroundColor3 = Color3.fromRGB(120, 48, 48)
-    popupClose.Text = "×"
-    popupClose.TextColor3 = Color3.new(1, 1, 1)
-    popupClose.Font = Enum.Font.GothamBold
-    popupClose.TextSize = 19
-    popupClose.BorderSizePixel = 0
-    popupClose.ZIndex = 103
-    popupClose.Parent = popupHeader
-    Corner(popupClose, 5)
-
-    local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, -10, 1, -40)
-    scroll.Position = UDim2.new(0, 5, 0, 36)
-    scroll.BackgroundTransparency = 1
-    scroll.BorderSizePixel = 0
-    scroll.ScrollBarThickness = 6
-    scroll.ScrollBarImageColor3 = Theme.Muted
-    scroll.CanvasSize = UDim2.new(0, 0, 0, #items * 34)
-    scroll.AutomaticCanvasSize = Enum.AutomaticSize.None
-    scroll.ZIndex = 101
-    scroll.Active = true
-    scroll.Parent = popup
-
-    local layout = Instance.new("UIListLayout")
-    layout.Padding = UDim.new(0, 3)
-    layout.SortOrder = Enum.SortOrder.LayoutOrder
-    layout.Parent = scroll
-
-    local buttons = {}
-
-    local function Refresh()
-        local count = CountSelected(selected)
-
-        dropdown.Text = count == 0
-            and "  None (Any)   ▾"
-            or ("  " .. count .. " selected   ▾")
-
-        for name, itemButton in pairs(buttons) do
-            local checked = IsSelected(selected, name)
-
-            itemButton.Text = checked
-                and ("  ☑    " .. name)
-                or ("  □    " .. name)
-
-            itemButton.TextColor3 = checked
-                and Theme.Green
-                or Theme.Text
-
-            itemButton.BackgroundColor3 = checked
-                and Color3.fromRGB(37, 54, 47)
-                or Color3.fromRGB(38, 40, 48)
-        end
-    end
-
-    for index, name in ipairs(items) do
-        local itemButton = Instance.new("TextButton")
-        itemButton.Size = UDim2.new(1, -3, 0, 31)
-        itemButton.BackgroundColor3 = Theme.Panel2
-        itemButton.TextColor3 = Theme.Text
-        itemButton.Text = name
-        itemButton.TextXAlignment = Enum.TextXAlignment.Left
-        itemButton.Font = Enum.Font.Gotham
-        itemButton.TextSize = 14
-        itemButton.BorderSizePixel = 0
-        itemButton.LayoutOrder = index
-        itemButton.ZIndex = 102
-        itemButton.Active = true
-        itemButton.Parent = scroll
-
-        Corner(itemButton, 5)
-
-        buttons[name] = itemButton
-
-        itemButton.MouseButton1Click:Connect(function()
-            selected[name] = not selected[name] or nil
-            Refresh()
-        end)
-    end
-
-    local function PositionPopup()
-        if not dropdown.Parent or not popup.Parent then
-            return
-        end
-
-        local absolute = dropdown.AbsolutePosition
-        local size = dropdown.AbsoluteSize
-        local camera = workspace.CurrentCamera
-        local viewport = camera and camera.ViewportSize
-
-        if not viewport then return end
-
-        local popupHeight = math.min(190, #items * 34 + 42)
-        local popupWidth = math.max(size.X, 250)
-
-        popupWidth = math.min(popupWidth, viewport.X - 10)
-
-        local gap = 8
-        local belowY = absolute.Y + size.Y + gap
-        local aboveY = absolute.Y - popupHeight - gap
-
-        local yPosition
-
-        if belowY + popupHeight <= viewport.Y - 5 then
-            yPosition = belowY
-        elseif aboveY >= 5 then
-            yPosition = aboveY
-        else
-            yPosition = math.clamp(
-                belowY,
-                5,
-                math.max(5, viewport.Y - popupHeight - 5)
-            )
-        end
-
-        local x = absolute.X
-
-        if x + popupWidth > viewport.X - 5 then
-            x = viewport.X - popupWidth - 5
-        end
-
-        x = math.max(5, x)
-
-        popup.Size = UDim2.fromOffset(popupWidth, popupHeight)
-        popup.Position = UDim2.fromOffset(x, yPosition)
-    end
-
-    popupClose.MouseButton1Click:Connect(function()
-        if OpenDropdown and OpenDropdown.Popup == popup then
-            CloseDropdown()
-        else
-            popup.Visible = false
-        end
+    zbtn.MouseButton1Click:Connect(function()
+        SelectedZones[zone] = not SelectedZones[zone]
+        zbtn.Text = (SelectedZones[zone] and "■  " or "□  ")..zone
+        CurrentZoneIndex = 1
+        refreshZoneText()
+        saveConfig()
     end)
-
-    dropdown.MouseButton1Click:Connect(function()
-        if OpenDropdown and OpenDropdown.Popup == popup then
-            CloseDropdown()
-            return
-        end
-
-        CloseDropdown()
-
-        PositionPopup()
-        popup.Visible = true
-
-        OpenDropdown = {
-            Popup = popup,
-            RefreshPosition = PositionPopup
-        }
-    end)
-
-    Refresh()
-
-    return {
-        Refresh = Refresh,
-        Popup = popup
-    }
 end
 
---========================================================
--- FARM PAGE PANELS
---========================================================
-
-local BreakPanel = Panel(
-    FarmPage,
-    "⚒  Auto Break",
-    UDim2.new(0, 350, 0, 360),
-    UDim2.new(0, 0, 0, 0)
-)
-
-local CollectPanel = Panel(
-    FarmPage,
-    "♧  Collect Heroes",
-    UDim2.new(0, 350, 0, 360),
-    UDim2.new(0, 365, 0, 0)
-)
-
-local BreakToggle = Button(
-    BreakPanel,
-    "",
-    UDim2.new(1, -20, 0, 38),
-    UDim2.new(0, 10, 0, 48)
-)
-
-BreakToggle.TextXAlignment = Enum.TextXAlignment.Left
-
-local ZoneSelector = CreateMultiSelect(
-    BreakPanel,
-    "Zones (none = any)",
-    ZONES,
-    Config.Zones,
-    95
-)
-
-local BreakRaritySelector = CreateMultiSelect(
-    BreakPanel,
-    "Rarities (none = any)",
-    RARITIES,
-    Config.BreakRarities,
-    180
-)
-
-local AutoClaimFarmToggle = Button(
-    BreakPanel,
-    "",
-    UDim2.new(1, -20, 0, 38),
-    UDim2.new(0, 10, 0, 275)
-)
-
-AutoClaimFarmToggle.TextXAlignment = Enum.TextXAlignment.Left
-
-local CollectToggle = Button(
-    CollectPanel,
-    "",
-    UDim2.new(1, -20, 0, 38),
-    UDim2.new(0, 10, 0, 48)
-)
-
-CollectToggle.TextXAlignment = Enum.TextXAlignment.Left
-
-local MoneyToggle = Button(
-    CollectPanel,
-    "",
-    UDim2.new(1, -20, 0, 35),
-    UDim2.new(0, 10, 0, 91)
-)
-
-MoneyToggle.TextXAlignment = Enum.TextXAlignment.Left
-
-Label(
-    CollectPanel,
-    "Minimum Income (/s)",
-    UDim2.new(1, -20, 0, 22),
-    UDim2.new(0, 10, 0, 132),
-    12,
-    Theme.Muted
-)
-
-local MoneyBox = Instance.new("TextBox")
-MoneyBox.Size = UDim2.new(1, -20, 0, 36)
-MoneyBox.Position = UDim2.new(0, 10, 0, 155)
-MoneyBox.BackgroundColor3 = Theme.Panel2
-MoneyBox.TextColor3 = Theme.Text
-MoneyBox.PlaceholderColor3 = Theme.Muted
-MoneyBox.PlaceholderText = "Example: 1k / 1m / 1b"
-MoneyBox.Text = tostring(Config.Income or "0")
-MoneyBox.Font = Enum.Font.Gotham
-MoneyBox.TextSize = 14
-MoneyBox.ClearTextOnFocus = false
-MoneyBox.BorderSizePixel = 0
-MoneyBox.Parent = CollectPanel
-
-Corner(MoneyBox, 6)
-
-local MinimumLabel = Label(
-    CollectPanel,
-    "",
-    UDim2.new(1, -20, 0, 20),
-    UDim2.new(0, 10, 0, 194),
-    11,
-    Theme.Green
-)
-
-local CollectRaritySelector = CreateMultiSelect(
-    CollectPanel,
-    "Hero Rarities (none = any)",
-    RARITIES,
-    Config.CollectRarities,
-    220
-)
-
---========================================================
--- PET PAGE
---========================================================
-
-local PetPanel = Panel(
-    PetPage,
-    "♧  Pet Settings",
-    UDim2.new(0, 350, 0, 370),
-    UDim2.new(0, 0, 0, 0)
-)
-
-local EquipBestToggle = Button(
-    PetPanel,
-    "",
-    UDim2.new(1, -24, 0, 46),
-    UDim2.new(0, 12, 0, 52)
-)
-
-EquipBestToggle.TextXAlignment = Enum.TextXAlignment.Left
-
-Label(
-    PetPanel,
-    "Automatically equips the game's best Pet.",
-    UDim2.new(1, -24, 0, 28),
-    UDim2.new(0, 12, 0, 105),
-    12,
-    Theme.Muted
-)
-
-local EquipStatus = Label(
-    PetPanel,
-    "Waiting for a collected Pet.",
-    UDim2.new(1, -24, 0, 28),
-    UDim2.new(0, 12, 0, 135),
-    12,
-    Theme.Green
-)
-
-local AutoSellToggle = Button(
-    PetPanel,
-    "",
-    UDim2.new(1, -24, 0, 46),
-    UDim2.new(0, 12, 0, 180)
-)
-
-AutoSellToggle.TextXAlignment = Enum.TextXAlignment.Left
-
-Label(
-    PetPanel,
-    "Sells unequipped pets below your weakest equipped pet's income.",
-    UDim2.new(1, -24, 0, 38),
-    UDim2.new(0, 12, 0, 231),
-    11,
-    Theme.Muted
-)
-
-local AutoSellStatus = Label(
-    PetPanel,
-    AutoSellStatusText,
-    UDim2.new(1, -24, 0, 30),
-    UDim2.new(0, 12, 0, 270),
-    11,
-    Theme.Green
-)
-
-local AutoClaimPetToggle = Button(
-    PetPanel,
-    "",
-    UDim2.new(1, -24, 0, 38),
-    UDim2.new(0, 12, 0, 320)
-)
-
-AutoClaimPetToggle.TextXAlignment = Enum.TextXAlignment.Left
-
---========================================================
--- CONFIG PAGE
---========================================================
-
-local ConfigPanel = Panel(
-    ConfigPage,
-    "⚙  Configuration",
-    UDim2.new(1, 0, 0, 340),
-    UDim2.new(0, 0, 0, 0)
-)
-
-Label(
-    ConfigPanel,
-    "Save your settings and load them next time.",
-    UDim2.new(1, -25, 0, 35),
-    UDim2.new(0, 13, 0, 48),
-    13,
-    Theme.Muted
-)
-
-local SaveButton = Button(
-    ConfigPanel,
-    "SAVE CONFIG",
-    UDim2.new(0, 190, 0, 43),
-    UDim2.new(0, 13, 0, 100)
-)
-
-local LoadButton = Button(
-    ConfigPanel,
-    "LOAD CONFIG",
-    UDim2.new(0, 190, 0, 43),
-    UDim2.new(0, 213, 0, 100)
-)
-
-local AutoLoadButton = Button(
-    ConfigPanel,
-    "",
-    UDim2.new(1, -26, 0, 42),
-    UDim2.new(0, 13, 0, 160)
-)
-
-local DisableGameplayButton = Button(
-    ConfigPanel,
-    "",
-    UDim2.new(1, -26, 0, 42),
-    UDim2.new(0, 13, 0, 210)
-)
-
-local ConfigStatus = Label(
-    ConfigPanel,
-    "Config file: " .. CONFIG_FILE,
-    UDim2.new(1, -25, 0, 30),
-    UDim2.new(0, 13, 0, 265),
-    12,
-    Theme.Muted
-)
-
---========================================================
--- UPDATE UI
---========================================================
-
-local function UpdateToggle(button, title, enabled)
-    button.Text = "  " .. title .. ": "
-        .. (enabled and "ON" or "OFF")
-
-    button.BackgroundColor3 = enabled
-        and Color3.fromRGB(34, 93, 65)
-        or Theme.Panel2
-end
-
-local function UpdateAll()
-    UpdateToggle(BreakToggle, "Auto Break", AutoBreak)
-    UpdateToggle(CollectToggle, "Auto Collect Heroes", AutoCollect)
-
-    UpdateToggle(
-        MoneyToggle,
-        "Auto Collect By Money",
-        Config.AutoCollectByMoney
-    )
-
-    UpdateToggle(
-        EquipBestToggle,
-        "Auto Equip Best",
-        AutoEquipBest
-    )
-
-    UpdateToggle(
-        AutoSellToggle,
-        "Auto Sell",
-        AutoSell
-    )
-
-    UpdateToggle(
-        AutoClaimFarmToggle,
-        "Auto Claim Playtime 1-3",
-        AutoClaim
-    )
-
-    UpdateToggle(
-        AutoClaimPetToggle,
-        "Auto Claim Playtime 1-3",
-        AutoClaim
-    )
-
-    UpdateToggle(
-        AutoLoadButton,
-        "Auto Load",
-        Config.AutoLoad
-    )
-
-    UpdateToggle(
-        DisableGameplayButton,
-        "Disable Gameplay Paused",
-        Config.DisableGameplay
-    )
-
-    MinimumLabel.Text =
-        "Minimum: " .. tostring(Config.Income) .. "/s"
-
-    if EquipBestPending then
-        EquipStatus.Text =
-            "Waiting for Auto Collect to finish..."
-    elseif AutoEquipBest then
-        EquipStatus.Text =
-            "Auto Equip Best is enabled."
-    else
-        EquipStatus.Text =
-            "Auto Equip Best is disabled."
-    end
-
-    AutoSellStatus.Text = AutoSellStatusText
-end
-
-local function ToggleAutoClaim()
-    SetAutoClaimEnabled(not AutoClaim)
-    UpdateAll()
-end
-
-AutoClaimFarmToggle.MouseButton1Click:Connect(ToggleAutoClaim)
-AutoClaimPetToggle.MouseButton1Click:Connect(ToggleAutoClaim)
-
-BreakToggle.MouseButton1Click:Connect(function()
-    AutoBreak = not AutoBreak
-    Config.AutoBreak = AutoBreak
-    UpdateAll()
-end)
-
-CollectToggle.MouseButton1Click:Connect(function()
-    AutoCollect = not AutoCollect
-    Config.AutoCollect = AutoCollect
-    UpdateAll()
-end)
-
-MoneyToggle.MouseButton1Click:Connect(function()
-    Config.AutoCollectByMoney = not Config.AutoCollectByMoney
-    UpdateAll()
-end)
-
-EquipBestToggle.MouseButton1Click:Connect(function()
-    AutoEquipBest = not AutoEquipBest
-    Config.AutoEquipBest = AutoEquipBest
-
-    if AutoEquipBest then
-        EquipBestPending = true
-    else
-        EquipBestPending = false
-    end
-
-    UpdateAll()
-end)
-
-AutoSellToggle.MouseButton1Click:Connect(function()
-    AutoSell = not AutoSell
-    Config.AutoSell = AutoSell
-
-    if AutoSell then
-        AutoSellStatusText = "Đang khởi động Auto Sell..."
-    else
-        AutoSellStatusText = "Auto Sell đang tắt"
-    end
-
-    UpdateAll()
-end)
-
-MoneyBox.FocusLost:Connect(function()
-    Config.Income = MoneyBox.Text
-    UpdateAll()
-end)
-
-AutoLoadButton.MouseButton1Click:Connect(function()
-    Config.AutoLoad = not Config.AutoLoad
-    UpdateAll()
-    SaveConfig()
-end)
-
-local function CaptureSettings()
-    Config.AutoBreak = AutoBreak
-    Config.AutoCollect = AutoCollect
-    Config.AutoEquipBest = AutoEquipBest
-    Config.AutoSell = AutoSell
-    Config.AutoClaim = AutoClaim
-    Config.Income = MoneyBox.Text
-end
-
-DisableGameplayButton.MouseButton1Click:Connect(function()
-    Config.DisableGameplay = not Config.DisableGameplay
-
-    ApplyDisableGameplay()
-    CaptureSettings()
-    SaveConfig()
-    UpdateAll()
-
-    if Config.DisableGameplay then
-        ConfigStatus.Text = "Gameplay Paused notification hidden."
-    else
-        ConfigStatus.Text = "Gameplay Paused notification enabled."
-    end
-
-    ConfigStatus.TextColor3 = Theme.Green
-end)
-
-SaveButton.MouseButton1Click:Connect(function()
-    CaptureSettings()
-
-    if SaveConfig() then
-        ConfigStatus.Text = "Config saved successfully!"
-        ConfigStatus.TextColor3 = Theme.Green
-    else
-        ConfigStatus.Text =
-            "Save failed - executor file support required."
-
-        ConfigStatus.TextColor3 = Theme.Red
-    end
-end)
-
-LoadButton.MouseButton1Click:Connect(function()
-    if LoadConfig() then
-        AutoBreak = Config.AutoBreak == true
-        AutoCollect = Config.AutoCollect == true
-        AutoEquipBest = Config.AutoEquipBest == true
-        AutoSell = Config.AutoSell == true
-
-        Config.DisableGameplay = Config.DisableGameplay == true
-        ApplyDisableGameplay()
-
-        MoneyBox.Text = tostring(Config.Income or "0")
-
-        EquipBestPending = AutoEquipBest
-
-        ZoneSelector.Refresh()
-        BreakRaritySelector.Refresh()
-        CollectRaritySelector.Refresh()
-
-        if AutoSell then
-            AutoSellStatusText = "Đang khởi động Auto Sell..."
-        else
-            AutoSellStatusText = "Auto Sell đang tắt"
-        end
-
-        UpdateAll()
-
-        CurrentFarmZone = nil
-
-        ConfigStatus.Text = "Config loaded successfully!"
-        ConfigStatus.TextColor3 = Theme.Green
-    else
-        ConfigStatus.Text = "No valid config found."
-        ConfigStatus.TextColor3 = Theme.Red
-    end
-end)
-
---========================================================
--- DROPDOWN POSITION UPDATE
---========================================================
-
-task.spawn(function()
-    while Gui.Parent do
-        if OpenDropdown and OpenDropdown.Popup.Visible then
-            OpenDropdown.RefreshPosition()
-        end
-
-        task.wait(0.2)
-    end
-end)
-
---========================================================
--- STATUS UPDATE
---========================================================
-
-task.spawn(function()
-    while Gui.Parent do
-        if AutoSellStatus and AutoSellStatus.Parent then
-            AutoSellStatus.Text = AutoSellStatusText
-        end
-
-        if AutoClaimFarmToggle and AutoClaimFarmToggle.Parent then
-            AutoClaimFarmToggle.Text =
-                "  Auto Claim Playtime 1-3: "
-                .. (AutoClaim and "ON" or "OFF")
-        end
-
-        if AutoClaimPetToggle and AutoClaimPetToggle.Parent then
-            AutoClaimPetToggle.Text =
-                "  Auto Claim Playtime 1-3: "
-                .. (AutoClaim and "ON" or "OFF")
-        end
-
-        task.wait(0.5)
-    end
-end)
-
---========================================================
--- MINIMIZE / CLOSE
---========================================================
-
-local minimized = false
-
-Minimize.MouseButton1Click:Connect(function()
-    CloseDropdown()
-
-    minimized = not minimized
-    Pages.Visible = not minimized
-    Nav.Visible = not minimized
-
-    Main.Size = minimized
-        and UDim2.fromOffset(720, 48)
-        or UDim2.fromOffset(720, 475)
-end)
-
-Close.MouseButton1Click:Connect(function()
-    Running = false
-    AutoBreak = false
-    AutoCollect = false
-    AutoEquipBest = false
-    AutoSell = false
-
-    AutoClaimState.Enabled = AutoClaim
-    SaveAutoClaimState()
-
-    CloseDropdown()
-
-    pcall(function()
-        GuiService:SetGameplayPausedNotificationEnabled(
-            OriginalGameplayPausedNotification
+ZoneList.CanvasSize = UDim2.fromOffset(0,#ZoneOptions*28)
+
+ZoneDisplay.MouseButton1Click:Connect(function()
+    local open = not ZoneList.Visible
+    ZoneList.Visible = open
+
+    if open then
+        local a = ZoneDisplay.AbsolutePosition
+        local m = Main.AbsolutePosition
+
+        ZoneList.Position = UDim2.fromOffset(
+            a.X-m.X,
+            a.Y-m.Y+ZoneDisplay.AbsoluteSize.Y+3
         )
-    end)
-
-    Gui:Destroy()
+    end
 end)
+
+refreshZoneText()
+
+label(
+    BreakPanel,
+    "Priority: Highest HP  >  Nearest",
+    UDim2.new(1,-20,0,17),
+    UDim2.fromOffset(12,151),9,
+    Color3.fromRGB(145,145,150)
+)
+
+local InfoPanel = panel(
+    FarmPage,"✧  Geode Information",
+    UDim2.fromOffset(307,88),
+    UDim2.fromOffset(283,130)
+)
+
+local GeodeInfo = label(
+    InfoPanel,"Target: None",
+    UDim2.new(1,-20,0,22),
+    UDim2.fromOffset(12,40),10
+)
+
+local HPInfo = label(
+    InfoPanel,"Health: --",
+    UDim2.new(1,-20,0,22),
+    UDim2.fromOffset(12,67),10
+)
+
+local ConfigPanel = panel(
+    SettingsPage,"⚙  Config",
+    UDim2.fromOffset(13,88),
+    UDim2.fromOffset(283,175)
+)
+
+local SaveButton = button(
+    ConfigPanel,"Save Config",
+    UDim2.fromOffset(120,30),
+    UDim2.fromOffset(12,42)
+)
+
+local LoadButton = button(
+    ConfigPanel,"Load Config",
+    UDim2.fromOffset(120,30),
+    UDim2.fromOffset(148,42)
+)
+
+local ConfigInfo = label(
+    ConfigPanel,"File: AlexandriaGeode_Config.json",
+    UDim2.new(1,-24,0,18),
+    UDim2.fromOffset(12,90),9
+)
 
 --========================================================
 -- DRAG WINDOW
@@ -2984,68 +454,647 @@ end)
 
 local dragging = false
 local dragStart
-local startPosition
+local startPos
 
-Header.InputBegan:Connect(function(input)
+Top.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
 
         dragging = true
         dragStart = input.Position
-        startPosition = Main.Position
+        startPos = Main.Position
     end
 end)
 
-UserInputService.InputChanged:Connect(function(input)
+UIS.InputChanged:Connect(function(input)
     if dragging and (
         input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch
     ) then
 
-        local delta = input.Position - dragStart
+        local d = input.Position-dragStart
 
         Main.Position = UDim2.new(
-            startPosition.X.Scale,
-            startPosition.X.Offset + delta.X,
-            startPosition.Y.Scale,
-            startPosition.Y.Offset + delta.Y
+            startPos.X.Scale,startPos.X.Offset+d.X,
+            startPos.Y.Scale,startPos.Y.Offset+d.Y
         )
     end
 end)
 
-UserInputService.InputEnded:Connect(function(input)
+UIS.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
-
         dragging = false
     end
 end)
 
 --========================================================
--- INITIALIZE
+-- CHARACTER
 --========================================================
 
-UpdateAll()
+local function getCharacter()
+    return Player.Character
+end
 
-print("========================================")
-print("[HERO EGGS FARM] BUILD 2.4.9 LOADED")
-print("[RARITY] 19 Hero rarities loaded")
-print("[AUTO BREAK] Pauses while collecting")
-print("[AUTO SWING] Auto enable when Pickaxe equipped")
-print("[AUTO SWING] State:", IsAutoSwingOn())
-print("[AUTO SELL]", AutoSell)
-print("[AUTO SELL] Sell delay:", AUTO_SELL_DELAY)
-print("[AUTO SELL] Success interval:", AUTO_SELL_SUCCESS_INTERVAL)
-print("[AUTO SELL] No target delay:", AUTO_SELL_NO_TARGET_DELAY)
-print("[AUTO SELL] Missing data delay:", AUTO_SELL_MISSING_DATA_DELAY)
-print("[DROPDOWN] Close button enabled")
-print("[ZONE STREAMING] Enabled")
-print("[DISABLE GAMEPLAY]", Config.DisableGameplay)
-print("[AUTO CLAIM]", AutoClaim)
-print("[AUTO CLAIM] Chỉ nhận mốc 1, 2, 3")
-print("[AUTO CLAIM] Bỏ qua mốc 4")
-print("[AUTO CLAIM] Rejoin same server:", AutoClaimState.RejoinDone)
-print("[ZONE ORDER]", table.concat(ZONES, " -> "))
-print("[CONFIG] Auto Load:", Config.AutoLoad)
-print("[AUTO BREAK]", AutoBreak)
-print("========================================")
+local function getHRP()
+    local c = getCharacter()
+    return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function clearVelocity(root)
+    if not root then return end
+
+    pcall(function()
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end)
+end
+
+local function safeTeleport(cf)
+    local c = getCharacter()
+    local root = getHRP()
+
+    if not c or not root or not cf then
+        return false
+    end
+
+    local ok = pcall(function()
+        c:PivotTo(cf)
+        clearVelocity(root)
+    end)
+
+    return ok
+end
+
+--========================================================
+-- GEODE FOLDER
+--========================================================
+
+local function getGeodeFolder()
+    local functional = workspace:FindFirstChild("Functional")
+    local spawns = functional and functional:FindFirstChild("Spawns")
+
+    return spawns and spawns:FindFirstChild("Eggs")
+end
+
+local function getGeodePosition(geode)
+    if not geode then return nil end
+
+    local ok,cf = pcall(function()
+        return geode:GetPivot()
+    end)
+
+    if ok and cf then
+        return cf.Position
+    end
+
+    local part = geode:FindFirstChildWhichIsA("BasePart",true)
+    return part and part.Position
+end
+
+local function getSelectedZoneList()
+    local list = {}
+
+    for _,zone in ipairs(ZoneOptions) do
+        if SelectedZones[zone] then
+            table.insert(list,zone)
+        end
+    end
+
+    return list
+end
+
+local function getCurrentZone()
+    local list = getSelectedZoneList()
+
+    if #list == 0 then
+        return nil
+    end
+
+    if CurrentZoneIndex > #list then
+        CurrentZoneIndex = 1
+    end
+
+    return list[CurrentZoneIndex]
+end
+
+local function advanceZone()
+    local list = getSelectedZoneList()
+
+    if #list == 0 then
+        CurrentZoneIndex = 1
+        return
+    end
+
+    CurrentZoneIndex += 1
+
+    if CurrentZoneIndex > #list then
+        CurrentZoneIndex = 1
+    end
+end
+
+--========================================================
+-- FIND GEODE - FIX QUAN TRỌNG
+-- CẤU TRÚC THỰC TẾ:
+-- Workspace.Functional.Spawns.Eggs
+--   > Nest (Model)
+--       > Aquamarine Geode (Model)
+--           Attribute: Health, Area, MaxHealth
+--========================================================
+
+local function findGeode(zoneName)
+    local folder = getGeodeFolder()
+
+    if not folder or not zoneName then
+        return nil
+    end
+
+    local root = getHRP()
+
+    local best = nil
+    local bestHP = -1
+    local bestDistance = math.huge
+
+    -- Quét tất cả Model con bên trong Nest
+    for _,geode in ipairs(folder:GetDescendants()) do
+        if geode:IsA("Model") then
+            local area = geode:GetAttribute("Area")
+            local hp = tonumber(geode:GetAttribute("Health")) or 0
+            local maxHP = tonumber(geode:GetAttribute("MaxHealth")) or 0
+
+            -- Chỉ nhận Model có đủ Attribute của Geode thật
+            if area == zoneName and hp > 0 and maxHP > 0 then
+                local pos = getGeodePosition(geode)
+
+                if pos then
+                    local distance = root
+                        and (root.Position-pos).Magnitude
+                        or 0
+
+                    if hp > bestHP
+                        or (hp == bestHP and distance < bestDistance) then
+
+                        best = geode
+                        bestHP = hp
+                        bestDistance = distance
+                    end
+                end
+            end
+        end
+    end
+
+    return best
+end
+
+--========================================================
+-- EQUIP PICKAXE - HOTBAR SLOT 2
+--========================================================
+
+local function isPickaxeEquipped()
+    local c = getCharacter()
+    return c and c:FindFirstChild("Pickaxe") ~= nil
+end
+
+local function equipPickaxe()
+    if isPickaxeEquipped() then
+        return true
+    end
+
+    pcall(function()
+        VIM:SendKeyEvent(true,Enum.KeyCode.Two,false,game)
+        task.wait(0.08)
+        VIM:SendKeyEvent(false,Enum.KeyCode.Two,false,game)
+    end)
+
+    local start = os.clock()
+
+    repeat
+        if isPickaxeEquipped() then
+            return true
+        end
+
+        task.wait(0.1)
+    until os.clock()-start > 1.5
+
+    local c = getCharacter()
+    local backpack = Player:FindFirstChildOfClass("Backpack")
+    local humanoid = c and c:FindFirstChildOfClass("Humanoid")
+    local tool = backpack and backpack:FindFirstChild("Pickaxe")
+
+    if humanoid and tool then
+        pcall(function()
+            humanoid:EquipTool(tool)
+        end)
+    end
+
+    start = os.clock()
+
+    repeat
+        if isPickaxeEquipped() then
+            return true
+        end
+
+        task.wait(0.1)
+    until os.clock()-start > 2
+
+    return isPickaxeEquipped()
+end
+
+--========================================================
+-- AUTO SWING BUTTON
+--========================================================
+
+local function findAutoSwingButton()
+    for _,obj in ipairs(PlayerGui:GetDescendants()) do
+        if obj:IsA("GuiButton") then
+            local words = {obj.Name:lower()}
+
+            if obj:IsA("TextButton") then
+                table.insert(words,obj.Text:lower())
+            end
+
+            for _,child in ipairs(obj:GetDescendants()) do
+                if child:IsA("TextLabel") or child:IsA("TextButton") then
+                    table.insert(words,child.Text:lower())
+                    table.insert(words,child.Name:lower())
+                end
+            end
+
+            local combined = table.concat(words," "):gsub("%s+","")
+
+            if combined:find("autoswing",1,true)
+                or combined:find("swingauto",1,true) then
+                return obj
+            end
+        end
+    end
+
+    return nil
+end
+
+local function isAutoSwingOn()
+    local attr = Player:GetAttribute("AutoSwing")
+
+    if attr ~= nil then
+        return attr == true
+    end
+
+    local btn = findAutoSwingButton()
+
+    if not btn then
+        return false
+    end
+
+    local on = btn:FindFirstChild("On",true)
+    local off = btn:FindFirstChild("Off",true)
+
+    if on and on:IsA("GuiObject") and on.Visible then
+        return true
+    end
+
+    if off and off:IsA("GuiObject") and off.Visible then
+        return false
+    end
+
+    return false
+end
+
+local LastSwingClick = 0
+
+local function enableAutoSwing()
+    if isAutoSwingOn() then
+        return true
+    end
+
+    if os.clock()-LastSwingClick < 2 then
+        return false
+    end
+
+    local btn = findAutoSwingButton()
+
+    if not btn then
+        return false
+    end
+
+    LastSwingClick = os.clock()
+
+    pcall(function()
+        btn:Activate()
+    end)
+
+    task.wait(0.25)
+
+    return isAutoSwingOn()
+end
+
+--========================================================
+-- SAFE TELEPORT POSITION
+--========================================================
+
+local function getSafeGeodeCFrame(geode)
+    if not geode or not geode.Parent then
+        return nil
+    end
+
+    local pos = getGeodePosition(geode)
+
+    if not pos then
+        return nil
+    end
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+
+    local exclude = {geode}
+    local c = getCharacter()
+
+    if c then
+        table.insert(exclude,c)
+    end
+
+    params.FilterDescendantsInstances = exclude
+
+    local result = workspace:Raycast(
+        pos+Vector3.new(0,35,0),
+        Vector3.new(0,-120,0),
+        params
+    )
+
+    local y = result and result.Position.Y+4.5 or pos.Y+6
+    local root = getHRP()
+    local rotation = root and root.CFrame.Rotation or CFrame.identity
+
+    return CFrame.new(pos.X,y,pos.Z)*rotation
+end
+
+--========================================================
+-- BREAK GEODE
+--========================================================
+
+local function breakGeode(geode)
+    if BreakBusy or not geode or not geode.Parent or not AutoBreak then
+        return
+    end
+
+    BreakBusy = true
+
+    local generation = RecoveryGeneration
+
+    local ok,err = pcall(function()
+        local targetCF = getSafeGeodeCFrame(geode)
+
+        setStatus("Teleporting to "..geode.Name)
+
+        if not targetCF then
+            error("Cannot get Geode position")
+        end
+
+        if not safeTeleport(targetCF) then
+            error("Teleport failed")
+        end
+
+        task.wait(0.3)
+
+        local lastTeleport = 0
+        local lastUpdate = 0
+
+        while Running
+            and AutoBreak
+            and generation == RecoveryGeneration
+            and geode.Parent
+            and (tonumber(geode:GetAttribute("Health")) or 0) > 0 do
+
+            if not isPickaxeEquipped() then
+                setStatus("Equipping Pickaxe - Slot 2")
+                equipPickaxe()
+            end
+
+            if not isAutoSwingOn() then
+                enableAutoSwing()
+            end
+
+            local hp = tonumber(geode:GetAttribute("Health")) or 0
+            local maxHP = tonumber(geode:GetAttribute("MaxHealth")) or 0
+
+            if os.clock()-lastUpdate > 0.25 then
+                lastUpdate = os.clock()
+
+                GeodeInfo.Text = "Target: "..geode.Name
+                HPInfo.Text = "Health: "..tostring(hp).." / "..tostring(maxHP)
+
+                setStatus("Breaking "..geode.Name.." | HP: "..hp)
+            end
+
+            if os.clock()-lastTeleport > 0.6 then
+                lastTeleport = os.clock()
+
+                local root = getHRP()
+                local pos = getGeodePosition(geode)
+
+                if root and pos and (root.Position-pos).Magnitude > 22 then
+                    local cf = getSafeGeodeCFrame(geode)
+
+                    if cf then
+                        safeTeleport(cf)
+                    end
+                end
+            end
+
+            MainHeartbeat = os.clock()
+            task.wait(0.12)
+        end
+
+        if not geode.Parent
+            or (tonumber(geode:GetAttribute("Health")) or 0) <= 0 then
+
+            setStatus("Geode Destroyed - Finding Next")
+        end
+    end)
+
+    if generation == RecoveryGeneration then
+        BreakBusy = false
+    end
+
+    if not ok then
+        setStatus("Error: "..tostring(err))
+    end
+end
+
+--========================================================
+-- GUI EVENTS
+--========================================================
+
+BreakButton.MouseButton1Click:Connect(function()
+    AutoBreak = not AutoBreak
+
+    SetBreakVisual(AutoBreak)
+    CurrentZoneIndex = 1
+
+    if AutoBreak then
+        setStatus("Starting - Equip Pickaxe")
+    else
+        setStatus("Stopped")
+    end
+
+    saveConfig()
+end)
+
+SaveButton.MouseButton1Click:Connect(function()
+    saveConfig()
+    ConfigInfo.Text = "Config saved!"
+end)
+
+LoadButton.MouseButton1Click:Connect(function()
+    loadConfig()
+    SetBreakVisual(AutoBreak)
+    refreshZoneText()
+    ConfigInfo.Text = "Config loaded!"
+end)
+
+--========================================================
+-- MINIMIZE / CLOSE
+--========================================================
+
+local Minimize = button(
+    Content,"—",
+    UDim2.fromOffset(28,28),
+    UDim2.new(1,-75,0,12)
+)
+
+local Close = button(
+    Content,"×",
+    UDim2.fromOffset(28,28),
+    UDim2.new(1,-40,0,12)
+)
+
+local Restore = button(
+    Gui,"Λ",
+    UDim2.fromOffset(44,44),
+    UDim2.new(1,-58,0,18)
+)
+
+Restore.Visible = false
+Restore.ZIndex = 100
+corner(Restore,8)
+
+Minimize.MouseButton1Click:Connect(function()
+    Main.Visible = false
+    Restore.Visible = true
+end)
+
+Restore.MouseButton1Click:Connect(function()
+    Main.Visible = true
+    Restore.Visible = false
+end)
+
+Close.MouseButton1Click:Connect(function()
+    saveConfig()
+
+    Running = false
+    AutoBreak = false
+    RecoveryGeneration += 1
+
+    Gui:Destroy()
+end)
+
+--========================================================
+-- MAIN LOOP
+--========================================================
+
+local function mainLoop(generation)
+    while Running
+        and Gui.Parent
+        and generation == RecoveryGeneration do
+
+        MainHeartbeat = os.clock()
+
+        if not AutoBreak then
+            task.wait(0.15)
+            continue
+        end
+
+        local ok,err = pcall(function()
+            local folder = getGeodeFolder()
+
+            if not folder then
+                setStatus("Waiting for Eggs folder")
+                task.wait(1)
+                return
+            end
+
+            local zone = getCurrentZone()
+
+            if not zone then
+                setStatus("No Zone Selected")
+                task.wait(0.5)
+                return
+            end
+
+            if not isPickaxeEquipped() then
+                setStatus("Equipping Pickaxe - Slot 2")
+                equipPickaxe()
+            end
+
+            if not isAutoSwingOn() then
+                enableAutoSwing()
+            end
+
+            local geode = findGeode(zone)
+
+            if geode then
+                local hp = tonumber(geode:GetAttribute("Health")) or 0
+
+                setStatus("Found "..geode.Name.." | "..hp.." HP")
+                breakGeode(geode)
+            else
+                setStatus("No Geode in "..zone)
+                advanceZone()
+                task.wait(0.25)
+            end
+        end)
+
+        if not ok then
+            setStatus("Main Error: "..tostring(err))
+            task.wait(0.5)
+        end
+
+        task.wait(0.1)
+    end
+end
+
+--========================================================
+-- WATCHDOG
+--========================================================
+
+task.spawn(function()
+    while Running and Gui.Parent do
+        task.wait(3)
+
+        if AutoBreak and os.clock()-MainHeartbeat > 20 then
+            RecoveryGeneration += 1
+            BreakBusy = false
+            MainHeartbeat = os.clock()
+
+            setStatus("Recovery - Restarting")
+            task.spawn(mainLoop,RecoveryGeneration)
+        end
+    end
+end)
+
+--========================================================
+-- START
+--========================================================
+
+SetBreakVisual(AutoBreak)
+refreshZoneText()
+
+print("========== ALEXANDRIA GEODE FARM FIX 3 ==========")
+print("Geode Folder:",getGeodeFolder())
+print("Geode scan: Nested Models")
+print("Health / Area: Read from inner Geode Model")
+print("Zones selected:",#getSelectedZoneList())
+print("Pickaxe hotbar slot: 2")
+print("Auto Swing: controlled by Auto Break")
+print("=================================================")
+
+task.spawn(mainLoop,RecoveryGeneration)
