@@ -1,6 +1,7 @@
 --========================================================
--- ALEXANDRIA GEODE FARM - FIX 4
+-- ALEXANDRIA GEODE FARM - FIX 5
 -- AUTO BREAK + AUTO COLLECT
+-- AUTO SWING FIX + FIXED HOME POSITION
 -- RARITY FILTER + MINIMUM INCOME /s
 --========================================================
 
@@ -16,6 +17,7 @@ local Running = true
 local AutoBreak = false
 local AutoCollect = false
 local BreakBusy = false
+local Collecting = false
 local RecoveryGeneration = 0
 local MainHeartbeat = os.clock()
 
@@ -23,6 +25,10 @@ local CurrentZoneIndex = 1
 local SelectedZones = {}
 
 local ConfigFile = "AlexandriaGeode_Config.json"
+
+-- HOME POSITION FIXED
+local HOME_CFRAME = CFrame.new(-8.937836, 5.135785, -18.145508)
+    * CFrame.Angles(0, math.rad(-179.356), 0)
 
 local ZoneOptions = {
     "GreenFields", "WetLands", "WildWoods", "SandLands",
@@ -38,8 +44,14 @@ local RarityOptions = {
 }
 
 local SelectedRarities = {}
-for _,v in ipairs(ZoneOptions) do SelectedZones[v] = true end
-for _,v in ipairs(RarityOptions) do SelectedRarities[v] = true end
+
+for _,v in ipairs(ZoneOptions) do
+    SelectedZones[v] = true
+end
+
+for _,v in ipairs(RarityOptions) do
+    SelectedRarities[v] = true
+end
 
 local MinimumRate = 0
 
@@ -64,7 +76,9 @@ end
 local function loadConfig()
     if type(isfile) ~= "function"
         or type(readfile) ~= "function"
-        or not isfile(ConfigFile) then return end
+        or not isfile(ConfigFile) then
+        return
+    end
 
     local ok,data = pcall(function()
         return HttpService:JSONDecode(readfile(ConfigFile))
@@ -165,7 +179,8 @@ Sidebar.BorderSizePixel = 0
 Sidebar.Parent = Main
 corner(Sidebar,8)
 
-label(Sidebar,"Λ  Alexandria",UDim2.new(1,-20,0,35),UDim2.fromOffset(18,8),14)
+label(Sidebar,"Λ  Alexandria",
+    UDim2.new(1,-20,0,35),UDim2.fromOffset(18,8),14)
 
 local Search = Instance.new("TextBox")
 Search.Size = UDim2.new(1,-25,0,32)
@@ -211,6 +226,7 @@ local function panel(parent,title,pos,size)
     local h = button(p,title.."                         ⌃",
         UDim2.new(1,0,0,31),UDim2.fromOffset(0,0))
     h.TextXAlignment = Enum.TextXAlignment.Left
+
     return p,h
 end
 
@@ -233,7 +249,8 @@ local function makeToggle(parent,txt,y)
     edge.Color = Color3.fromRGB(150,150,155)
     edge.Parent = box
 
-    label(b,txt,UDim2.new(1,-24,1,0),UDim2.fromOffset(24,0),12)
+    label(b,txt,UDim2.new(1,-24,1,0),
+        UDim2.fromOffset(24,0),12)
 
     local function set(value)
         box.BackgroundColor3 = value
@@ -254,14 +271,18 @@ local MenuSettings = button(Sidebar,"⚙   Settings",
 MenuSettings.BackgroundTransparency = 1
 MenuSettings.TextXAlignment = Enum.TextXAlignment.Left
 
-label(Sidebar,"◯  Discord",UDim2.new(1,-20,0,25),UDim2.fromOffset(24,425),12)
-label(Sidebar,"👤   noend285",UDim2.new(1,-20,0,22),UDim2.fromOffset(22,475),12)
+label(Sidebar,"◯  Discord",
+    UDim2.new(1,-20,0,25),UDim2.fromOffset(24,425),12)
+
+label(Sidebar,"👤   noend285",
+    UDim2.new(1,-20,0,22),UDim2.fromOffset(22,475),12)
 
 local Top = button(Content,"▢     Farm                         ﹀",
     UDim2.fromOffset(210,36),UDim2.fromOffset(13,15))
 Top.TextXAlignment = Enum.TextXAlignment.Left
 
-label(Content,"Farm",UDim2.fromOffset(200,22),UDim2.fromOffset(14,57),12)
+label(Content,"Farm",
+    UDim2.fromOffset(200,22),UDim2.fromOffset(14,57),12)
 
 MenuFarm.MouseButton1Click:Connect(function()
     FarmPage.Visible = true
@@ -275,16 +296,21 @@ MenuSettings.MouseButton1Click:Connect(function()
     Top.Text = "⚙     Settings                    ﹀"
 end)
 
+--========================================================
 -- STATUS
+--========================================================
+
 local StatusPanel,StatusHeader = panel(FarmPage,"⌁  Status",
     UDim2.fromOffset(13,88),UDim2.fromOffset(283,32))
 
 local StatusText = label(StatusPanel,"Status: Stopped",
     UDim2.new(1,-20,0,25),UDim2.fromOffset(12,36),11,
     Color3.fromRGB(170,170,175))
+
 StatusText.Visible = false
 
 local StatusOpen = false
+
 StatusHeader.MouseButton1Click:Connect(function()
     StatusOpen = not StatusOpen
     StatusPanel.Size = UDim2.fromOffset(283,StatusOpen and 68 or 32)
@@ -297,11 +323,15 @@ local function setStatus(txt)
     end
 end
 
+--========================================================
 -- AUTO BREAK PANEL
+--========================================================
+
 local BreakPanel = panel(FarmPage,"⚒  Auto Break",
     UDim2.fromOffset(13,128),UDim2.fromOffset(283,190))
 
-local BreakButton,SetBreakVisual = makeToggle(BreakPanel,"Auto Break",39)
+local BreakButton,SetBreakVisual =
+    makeToggle(BreakPanel,"Auto Break",39)
 
 label(BreakPanel,"Zones",UDim2.new(1,-20,0,18),
     UDim2.fromOffset(12,70),11)
@@ -327,8 +357,11 @@ ZoneLayout.Parent = ZoneList
 
 local function refreshZoneText()
     local selected = {}
+
     for _,z in ipairs(ZoneOptions) do
-        if SelectedZones[z] then table.insert(selected,z) end
+        if SelectedZones[z] then
+            table.insert(selected,z)
+        end
     end
 
     ZoneDisplay.Text = #selected == #ZoneOptions
@@ -341,6 +374,7 @@ for i,zone in ipairs(ZoneOptions) do
     local zbtn = button(ZoneList,
         (SelectedZones[zone] and "■  " or "□  ")..zone,
         UDim2.new(1,-8,0,26),UDim2.fromOffset(4,0))
+
     zbtn.LayoutOrder = i
     zbtn.ZIndex = 51
     zbtn.TextXAlignment = Enum.TextXAlignment.Left
@@ -363,6 +397,7 @@ ZoneDisplay.MouseButton1Click:Connect(function()
     if open then
         local a = ZoneDisplay.AbsolutePosition
         local m = Main.AbsolutePosition
+
         ZoneList.Position = UDim2.fromOffset(
             a.X-m.X,a.Y-m.Y+ZoneDisplay.AbsoluteSize.Y+3)
     end
@@ -374,7 +409,10 @@ label(BreakPanel,"Priority: Highest HP  >  Nearest",
     UDim2.new(1,-20,0,17),UDim2.fromOffset(12,151),9,
     Color3.fromRGB(145,145,150))
 
+--========================================================
 -- GEODE INFO
+--========================================================
+
 local InfoPanel = panel(FarmPage,"✧  Geode Information",
     UDim2.fromOffset(307,88),UDim2.fromOffset(283,130))
 
@@ -430,8 +468,8 @@ for i,rarity in ipairs(RarityOptions) do
     local col = (i-1)%3
     local row = math.floor((i-1)/3)
 
-    local b = button(CollectPanel,
-        "",UDim2.fromOffset(82,25),
+    local b = button(CollectPanel,"",
+        UDim2.fromOffset(82,25),
         UDim2.fromOffset(10+col*87,141+row*29))
 
     b.TextSize = 9
@@ -450,7 +488,10 @@ local CollectInfo = label(CollectPanel,"Waiting for Pet...",
     UDim2.new(1,-20,0,20),UDim2.fromOffset(12,235),9,
     Color3.fromRGB(155,190,160))
 
+--========================================================
 -- CONFIG PANEL
+--========================================================
+
 local ConfigPanel = panel(SettingsPage,"⚙  Config",
     UDim2.fromOffset(13,88),UDim2.fromOffset(283,175))
 
@@ -487,6 +528,7 @@ UIS.InputChanged:Connect(function(input)
         or input.UserInputType == Enum.UserInputType.Touch
     ) then
         local d = input.Position-dragStart
+
         Main.Position = UDim2.new(
             startPos.X.Scale,startPos.X.Offset+d.X,
             startPos.Y.Scale,startPos.Y.Offset+d.Y)
@@ -515,6 +557,7 @@ end
 
 local function clearVelocity(root)
     if not root then return end
+
     pcall(function()
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
@@ -524,12 +567,17 @@ end
 local function safeTeleport(cf)
     local c = getCharacter()
     local root = getHRP()
-    if not c or not root or not cf then return false end
 
-    return pcall(function()
+    if not c or not root or not cf then
+        return false
+    end
+
+    local ok = pcall(function()
         c:PivotTo(cf)
         clearVelocity(root)
     end)
+
+    return ok
 end
 
 --========================================================
@@ -539,6 +587,7 @@ end
 local function getGeodeFolder()
     local functional = workspace:FindFirstChild("Functional")
     local spawns = functional and functional:FindFirstChild("Spawns")
+
     return spawns and spawns:FindFirstChild("Eggs")
 end
 
@@ -549,7 +598,9 @@ local function getGeodePosition(geode)
         return geode:GetPivot()
     end)
 
-    if ok and cf then return cf.Position end
+    if ok and cf then
+        return cf.Position
+    end
 
     local part = geode:FindFirstChildWhichIsA("BasePart",true)
     return part and part.Position
@@ -557,29 +608,46 @@ end
 
 local function getSelectedZoneList()
     local list = {}
+
     for _,zone in ipairs(ZoneOptions) do
-        if SelectedZones[zone] then table.insert(list,zone) end
+        if SelectedZones[zone] then
+            table.insert(list,zone)
+        end
     end
+
     return list
 end
 
 local function getCurrentZone()
     local list = getSelectedZoneList()
+
     if #list == 0 then return nil end
     if CurrentZoneIndex > #list then CurrentZoneIndex = 1 end
+
     return list[CurrentZoneIndex]
 end
 
 local function advanceZone()
     local list = getSelectedZoneList()
-    if #list == 0 then CurrentZoneIndex = 1 return end
+
+    if #list == 0 then
+        CurrentZoneIndex = 1
+        return
+    end
+
     CurrentZoneIndex += 1
-    if CurrentZoneIndex > #list then CurrentZoneIndex = 1 end
+
+    if CurrentZoneIndex > #list then
+        CurrentZoneIndex = 1
+    end
 end
 
 local function findGeode(zoneName)
     local folder = getGeodeFolder()
-    if not folder or not zoneName then return nil end
+
+    if not folder or not zoneName then
+        return nil
+    end
 
     local root = getHRP()
     local best,bestHP,bestDistance = nil,-1,math.huge
@@ -594,8 +662,8 @@ local function findGeode(zoneName)
                 local pos = getGeodePosition(geode)
 
                 if pos then
-                    local distance = root and
-                        (root.Position-pos).Magnitude or 0
+                    local distance = root
+                        and (root.Position-pos).Magnitude or 0
 
                     if hp > bestHP or
                         (hp == bestHP and distance < bestDistance) then
@@ -621,7 +689,9 @@ local function isPickaxeEquipped()
 end
 
 local function equipPickaxe()
-    if isPickaxeEquipped() then return true end
+    if isPickaxeEquipped() then
+        return true
+    end
 
     pcall(function()
         VIM:SendKeyEvent(true,Enum.KeyCode.Two,false,game)
@@ -630,8 +700,11 @@ local function equipPickaxe()
     end)
 
     local start = os.clock()
+
     repeat
-        if isPickaxeEquipped() then return true end
+        if isPickaxeEquipped() then
+            return true
+        end
         task.wait(0.1)
     until os.clock()-start > 1.5
 
@@ -641,12 +714,17 @@ local function equipPickaxe()
     local tool = backpack and backpack:FindFirstChild("Pickaxe")
 
     if humanoid and tool then
-        pcall(function() humanoid:EquipTool(tool) end)
+        pcall(function()
+            humanoid:EquipTool(tool)
+        end)
     end
 
     start = os.clock()
+
     repeat
-        if isPickaxeEquipped() then return true end
+        if isPickaxeEquipped() then
+            return true
+        end
         task.wait(0.1)
     until os.clock()-start > 2
 
@@ -654,7 +732,7 @@ local function equipPickaxe()
 end
 
 --========================================================
--- AUTO SWING
+-- AUTO SWING - FIXED ON/OFF DETECTION
 --========================================================
 
 local function findAutoSwingButton()
@@ -674,42 +752,76 @@ local function findAutoSwingButton()
             end
 
             local combined = table.concat(words," "):gsub("%s+","")
+
             if combined:find("autoswing",1,true)
                 or combined:find("swingauto",1,true) then
                 return obj
             end
         end
     end
+
     return nil
 end
 
-local function isAutoSwingOn()
-    local attr = Player:GetAttribute("AutoSwing")
-    if attr ~= nil then return attr == true end
-
+local function getSwingStates()
     local btn = findAutoSwingButton()
-    if not btn then return false end
+
+    if not btn then
+        return nil,nil,nil
+    end
 
     local on = btn:FindFirstChild("On",true)
     local off = btn:FindFirstChild("Off",true)
 
-    if on and on:IsA("GuiObject") and on.Visible then return true end
-    if off and off:IsA("GuiObject") and off.Visible then return false end
+    return btn,on,off
+end
+
+local function isAutoSwingOn()
+    local btn,on,off = getSwingStates()
+
+    if not btn then
+        return false
+    end
+
+    if on and on:IsA("GuiObject") and on.Visible then
+        return true
+    end
+
+    if off and off:IsA("GuiObject") and off.Visible then
+        return false
+    end
+
     return false
 end
 
 local LastSwingClick = 0
 
 local function enableAutoSwing()
-    if isAutoSwingOn() then return true end
-    if os.clock()-LastSwingClick < 2 then return false end
+    local btn,on,off = getSwingStates()
 
-    local btn = findAutoSwingButton()
-    if not btn then return false end
+    if not btn then
+        return false
+    end
+
+    if on and on:IsA("GuiObject") and on.Visible then
+        return true
+    end
+
+    if not off or not off:IsA("GuiObject") or not off.Visible then
+        return false
+    end
+
+    if os.clock()-LastSwingClick < 1 then
+        return false
+    end
 
     LastSwingClick = os.clock()
-    pcall(function() btn:Activate() end)
-    task.wait(0.25)
+
+    pcall(function()
+        btn:Activate()
+    end)
+
+    task.wait(0.35)
 
     return isAutoSwingOn()
 end
@@ -719,22 +831,33 @@ end
 --========================================================
 
 local function getSafeGeodeCFrame(geode)
-    if not geode or not geode.Parent then return nil end
+    if not geode or not geode.Parent then
+        return nil
+    end
 
     local pos = getGeodePosition(geode)
-    if not pos then return nil end
+
+    if not pos then
+        return nil
+    end
 
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
 
     local exclude = {geode}
     local c = getCharacter()
-    if c then table.insert(exclude,c) end
+
+    if c then
+        table.insert(exclude,c)
+    end
+
     params.FilterDescendantsInstances = exclude
 
     local result = workspace:Raycast(
         pos+Vector3.new(0,35,0),
-        Vector3.new(0,-120,0),params)
+        Vector3.new(0,-120,0),
+        params
+    )
 
     local y = result and result.Position.Y+4.5 or pos.Y+6
     local root = getHRP()
@@ -748,19 +871,27 @@ end
 --========================================================
 
 local function breakGeode(geode)
-    if BreakBusy or not geode or not geode.Parent or not AutoBreak then
+    if BreakBusy or Collecting or not geode
+        or not geode.Parent or not AutoBreak then
         return
     end
 
     BreakBusy = true
+
     local generation = RecoveryGeneration
 
     local ok,err = pcall(function()
         local targetCF = getSafeGeodeCFrame(geode)
+
         setStatus("Teleporting to "..geode.Name)
 
-        if not targetCF then error("Cannot get Geode position") end
-        if not safeTeleport(targetCF) then error("Teleport failed") end
+        if not targetCF then
+            error("Cannot get Geode position")
+        end
+
+        if not safeTeleport(targetCF) then
+            error("Teleport failed")
+        end
 
         task.wait(0.3)
 
@@ -776,26 +907,34 @@ local function breakGeode(geode)
                 equipPickaxe()
             end
 
-            if not isAutoSwingOn() then enableAutoSwing() end
+            if not isAutoSwingOn() then
+                enableAutoSwing()
+            end
 
             local hp = tonumber(geode:GetAttribute("Health")) or 0
             local maxHP = tonumber(geode:GetAttribute("MaxHealth")) or 0
 
             if os.clock()-lastUpdate > 0.25 then
                 lastUpdate = os.clock()
+
                 GeodeInfo.Text = "Target: "..geode.Name
                 HPInfo.Text = "Health: "..hp.." / "..maxHP
+
                 setStatus("Breaking "..geode.Name.." | HP: "..hp)
             end
 
             if os.clock()-lastTeleport > 0.6 then
                 lastTeleport = os.clock()
+
                 local root = getHRP()
                 local pos = getGeodePosition(geode)
 
                 if root and pos and (root.Position-pos).Magnitude > 22 then
                     local cf = getSafeGeodeCFrame(geode)
-                    if cf then safeTeleport(cf) end
+
+                    if cf then
+                        safeTeleport(cf)
+                    end
                 end
             end
 
@@ -809,8 +948,13 @@ local function breakGeode(geode)
         end
     end)
 
-    if generation == RecoveryGeneration then BreakBusy = false end
-    if not ok then setStatus("Error: "..tostring(err)) end
+    if generation == RecoveryGeneration then
+        BreakBusy = false
+    end
+
+    if not ok then
+        setStatus("Error: "..tostring(err))
+    end
 end
 
 --========================================================
@@ -820,38 +964,58 @@ end
 local function getAreaAnimals()
     local functional = workspace:FindFirstChild("Functional")
     local spawns = functional and functional:FindFirstChild("Spawns")
+
     return spawns and spawns:FindFirstChild("AreaAnimals")
 end
 
 local function getTextValue(model,labelName)
     local gui = model:FindFirstChild("StatsGuiRoot",true)
-    if not gui then return nil end
+
+    if not gui then
+        return nil
+    end
 
     local frame = gui:FindFirstChild("Frame",true)
-    if not frame then return nil end
+
+    if not frame then
+        return nil
+    end
 
     local item = frame:FindFirstChild(labelName,true)
+
     if item and (item:IsA("TextLabel") or item:IsA("TextButton")) then
         return item.Text
     end
+
     return nil
 end
 
 local function parseRate(text)
-    if not text then return 0 end
+    if not text then
+        return 0
+    end
 
     local s = tostring(text):upper()
-    s = s:gsub("%$",""):gsub(",",""):gsub("/S","")
+    s = s:gsub("%$","")
+    s = s:gsub(",","")
+    s = s:gsub("/S","")
     s = s:gsub("%s+","")
 
     local number,suffix = s:match("([%d%.]+)([%a]*)")
     number = tonumber(number)
 
-    if not number then return 0 end
+    if not number then
+        return 0
+    end
 
     local multipliers = {
-        K=1e3, M=1e6, B=1e9, T=1e12,
-        QA=1e15, Q=1e15, QD=1e15,
+        K=1e3,
+        M=1e6,
+        B=1e9,
+        T=1e12,
+        QA=1e15,
+        Q=1e15,
+        QD=1e15,
         QI=1e18
     }
 
@@ -859,20 +1023,27 @@ local function parseRate(text)
 end
 
 local function rarityMatches(rarity)
-    if not rarity then return false end
+    if not rarity then
+        return false
+    end
 
     local normalized = tostring(rarity):lower()
+
     for _,name in ipairs(RarityOptions) do
         if name:lower() == normalized then
             return SelectedRarities[name] == true
         end
     end
+
     return false
 end
 
 local function getEligiblePets()
     local folder = getAreaAnimals()
-    if not folder then return {} end
+
+    if not folder then
+        return {}
+    end
 
     local pets = {}
 
@@ -890,6 +1061,7 @@ local function getEligiblePets()
                     table.insert(pets,{
                         Model = pet,
                         Prompt = prompt,
+                        Folder = folder,
                         Rarity = rarity,
                         Rate = rate,
                         RateText = rateText or "?"
@@ -907,15 +1079,16 @@ local function activateStealPrompt(prompt)
         return false
     end
 
-    -- Ưu tiên hàm kích hoạt ProximityPrompt của executor
     if type(fireproximityprompt) == "function" then
         local ok = pcall(function()
             fireproximityprompt(prompt,0.35)
         end)
-        if ok then return true end
+
+        if ok then
+            return true
+        end
     end
 
-    -- Thử input hold tiêu chuẩn của ProximityPrompt
     local ok = pcall(function()
         prompt:InputHoldBegin()
         task.wait(math.max(prompt.HoldDuration,0.35))
@@ -925,16 +1098,23 @@ local function activateStealPrompt(prompt)
     return ok
 end
 
-local Collecting = false
+--========================================================
+-- COLLECT PET
+--========================================================
+
 local CollectCooldown = {}
 
 local function collectPet(entry)
-    if Collecting or not AutoCollect or BreakBusy then return false end
+    if Collecting or not AutoCollect or BreakBusy then
+        return false
+    end
 
     local pet = entry.Model
     local prompt = entry.Prompt
+    local folder = entry.Folder
 
-    if not pet or not pet.Parent or not prompt or not prompt.Parent then
+    if not pet or not pet.Parent
+        or not prompt or not prompt.Parent then
         return false
     end
 
@@ -949,39 +1129,60 @@ local function collectPet(entry)
     Collecting = true
 
     local originalCFrame = root.CFrame
-    local success = false
+    local activated = false
+    local collected = false
 
     local ok,err = pcall(function()
-        -- Đưa nhân vật đến gần Prompt
-        local targetPosition = promptPart.Position +
-            Vector3.new(0,0,3)
+        local targetPosition = promptPart.Position + Vector3.new(0,0,3)
 
         safeTeleport(CFrame.new(targetPosition)*originalCFrame.Rotation)
-        task.wait(0.2)
+        task.wait(0.25)
 
-        if not AutoCollect or BreakBusy then return end
+        if not AutoCollect or BreakBusy then
+            return
+        end
 
-        success = activateStealPrompt(prompt)
-        task.wait(0.45)
+        activated = activateStealPrompt(prompt)
+        task.wait(0.25)
+
+        -- Kiểm tra pet có biến mất khỏi AreaAnimals không
+        local startWait = os.clock()
+
+        repeat
+            task.wait(0.1)
+
+            if not pet:IsDescendantOf(folder) then
+                collected = true
+                break
+            end
+
+            if not prompt.Parent or not prompt.Enabled then
+                collected = true
+                break
+            end
+        until os.clock()-startWait >= 2
     end)
 
-    -- Trả nhân vật về vị trí cũ nếu vẫn còn trong game
-    if getHRP() and originalCFrame then
-        safeTeleport(originalCFrame)
+    if collected then
+        safeTeleport(HOME_CFRAME)
+        CollectInfo.Text = "Collected: "..pet.Name.." | HOME"
+    else
+        if getHRP() and originalCFrame then
+            safeTeleport(originalCFrame)
+        end
+
+        if not ok then
+            CollectInfo.Text = "Collect error: "..tostring(err)
+        elseif activated then
+            CollectInfo.Text = "Not confirmed: "..pet.Name
+        else
+            CollectInfo.Text = "Prompt failed: "..pet.Name
+        end
     end
 
     Collecting = false
 
-    if not ok then
-        CollectInfo.Text = "Collect error: "..tostring(err)
-        return false
-    end
-
-    if success then
-        CollectInfo.Text = "Trying: "..pet.Name.." | "..entry.RateText
-    end
-
-    return success
+    return collected
 end
 
 --========================================================
@@ -1060,10 +1261,12 @@ end)
 
 Close.MouseButton1Click:Connect(function()
     saveConfig()
+
     Running = false
     AutoBreak = false
     AutoCollect = false
     RecoveryGeneration += 1
+
     Gui:Destroy()
 end)
 
@@ -1078,6 +1281,12 @@ local function mainLoop(generation)
         MainHeartbeat = os.clock()
 
         if not AutoBreak then
+            task.wait(0.15)
+            continue
+        end
+
+        -- Không bắt đầu đập Geode khi đang nhặt Pet
+        if Collecting then
             task.wait(0.15)
             continue
         end
@@ -1104,12 +1313,20 @@ local function mainLoop(generation)
                 equipPickaxe()
             end
 
-            if not isAutoSwingOn() then enableAutoSwing() end
+            -- Luôn kiểm tra và bật Auto Swing
+            if not isAutoSwingOn() then
+                local enabled = enableAutoSwing()
+
+                if not enabled then
+                    setStatus("Trying to Enable Auto Swing")
+                end
+            end
 
             local geode = findGeode(zone)
 
             if geode then
                 local hp = tonumber(geode:GetAttribute("Health")) or 0
+
                 setStatus("Found "..geode.Name.." | "..hp.." HP")
                 breakGeode(geode)
             else
@@ -1145,14 +1362,12 @@ task.spawn(function()
                     return
                 end
 
-                local root = getHRP()
-                local best = nil
-                local bestDistance = math.huge
-
-                -- Ưu tiên Pet có tiền/s cao nhất
+                -- Ưu tiên Pet có thu nhập cao nhất
                 table.sort(pets,function(a,b)
                     return a.Rate > b.Rate
                 end)
+
+                local best = nil
 
                 for _,entry in ipairs(pets) do
                     local model = entry.Model
@@ -1212,12 +1427,15 @@ SetBreakVisual(AutoBreak)
 SetCollectVisual(AutoCollect)
 refreshZoneText()
 refreshRarityButtons()
+
 RateBox.Text = tostring(MinimumRate)
 
-print("========== ALEXANDRIA GEODE FARM FIX 4 ==========")
+print("========== ALEXANDRIA GEODE FARM FIX 5 ==========")
 print("Geode Folder:",getGeodeFolder())
 print("Pet Folder:",getAreaAnimals())
 print("Pet Prompt: HumanoidRootPart.StealPrompt")
+print("Auto Swing: On/Off GUI detection")
+print("HOME:",HOME_CFRAME)
 print("Rarity filter: 9 options including Eternal")
 print("Minimum income:",MinimumRate)
 print("=================================================")
