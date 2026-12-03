@@ -1731,3 +1731,15 @@ if AutoEquipBest then
         end
     end)
 end
+
+local AUTO_EXECUTE_URL = "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/hero"
+
+local QueueTeleport = queue_on_teleport or queueonteleport
+
+if type(QueueTeleport) == "function" then
+    pcall(function()
+        QueueTeleport(
+            'loadstring(game:HttpGet("' .. AUTO_EXECUTE_URL .. '"))()'
+        )
+    end)
+end
