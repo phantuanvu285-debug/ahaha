@@ -1,8 +1,8 @@
 --========================================================
--- ALEXANDRIA GEODE FARM - FIX 6
+-- ALEXANDRIA GEODE FARM - FIX 7
 -- AUTO COLLECT PRIORITY
 -- AUTO BREAK PAUSES WHEN PET IS FOUND
--- AUTO SWING: KEEP FIX 5 METHOD
+-- AUTO SWING: FIXED USING REAL HUD TEXTLABEL
 -- FIXED HOME POSITION
 -- RARITY FILTER + MINIMUM INCOME /s
 --========================================================
@@ -31,7 +31,6 @@ local SelectedZones = {}
 
 local ConfigFile = "AlexandriaGeode_Config.json"
 
--- HOME POSITION FIXED
 local HOME_CFRAME =
     CFrame.new(-8.937836, 5.135785, -18.145508)
     * CFrame.Angles(0, math.rad(-179.356), 0)
@@ -738,83 +737,68 @@ local function equipPickaxe()
 end
 
 --========================================================
--- AUTO SWING
--- GIỮ NGUYÊN CÁCH BẬT CỦA FIX 5
+-- AUTO SWING - FIX 7
+-- REAL PATH: PlayerGui.HUD.AutoSwing
+-- REAL LABEL: Auto Swing : OFF / Auto Swing : ON
 --========================================================
 
-local function findAutoSwingButton()
-    for _,obj in ipairs(PlayerGui:GetDescendants()) do
-        if obj:IsA("GuiButton") then
-            local words = {obj.Name:lower()}
+local LastSwingClick = 0
 
-            if obj:IsA("TextButton") then
-                table.insert(words,obj.Text:lower())
-            end
+local function getAutoSwingObjects()
+    local hud = PlayerGui:FindFirstChild("HUD")
+    if not hud then
+        return nil,nil
+    end
 
-            for _,child in ipairs(obj:GetDescendants()) do
-                if child:IsA("TextLabel") or child:IsA("TextButton") then
-                    table.insert(words,child.Text:lower())
-                    table.insert(words,child.Name:lower())
-                end
-            end
+    local btn = hud:FindFirstChild("AutoSwing")
+    if not btn or not btn:IsA("GuiButton") then
+        return nil,nil
+    end
 
-            local combined = table.concat(words," "):gsub("%s+","")
+    local stateLabel = btn:FindFirstChildWhichIsA("TextLabel",true)
 
-            if combined:find("autoswing",1,true)
-                or combined:find("swingauto",1,true) then
-                return obj
-            end
-        end
+    return btn,stateLabel
+end
+
+local function getAutoSwingState()
+    local btn,stateLabel = getAutoSwingObjects()
+
+    if not btn or not stateLabel then
+        return nil
+    end
+
+    local text = tostring(stateLabel.Text):lower()
+        :gsub("%s+","")
+
+    if text:find("autoswing:on",1,true) then
+        return true
+    end
+
+    if text:find("autoswing:off",1,true) then
+        return false
     end
 
     return nil
 end
 
-local function getSwingStates()
-    local btn = findAutoSwingButton()
-
-    if not btn then
-        return nil,nil,nil
-    end
-
-    local on = btn:FindFirstChild("On",true)
-    local off = btn:FindFirstChild("Off",true)
-
-    return btn,on,off
-end
-
 local function isAutoSwingOn()
-    local btn,on,off = getSwingStates()
-
-    if not btn then
-        return false
-    end
-
-    if on and on:IsA("GuiObject") and on.Visible then
-        return true
-    end
-
-    if off and off:IsA("GuiObject") and off.Visible then
-        return false
-    end
-
-    return false
+    return getAutoSwingState() == true
 end
-
-local LastSwingClick = 0
 
 local function enableAutoSwing()
-    local btn,on,off = getSwingStates()
+    local btn,stateLabel = getAutoSwingObjects()
 
-    if not btn then
+    if not btn or not stateLabel then
         return false
     end
 
-    if on and on:IsA("GuiObject") and on.Visible then
+    local state = getAutoSwingState()
+
+    if state == true then
         return true
     end
 
-    if not off or not off:IsA("GuiObject") or not off.Visible then
+    if state == nil then
         return false
     end
 
@@ -828,9 +812,17 @@ local function enableAutoSwing()
         btn:Activate()
     end)
 
-    task.wait(0.35)
+    local start = os.clock()
 
-    return isAutoSwingOn()
+    repeat
+        task.wait(0.1)
+
+        if getAutoSwingState() == true then
+            return true
+        end
+    until os.clock()-start >= 1.5
+
+    return false
 end
 
 --========================================================
@@ -875,7 +867,6 @@ end
 
 --========================================================
 -- BREAK GEODE
--- TẠM DỪNG NGAY KHI CÓ PET ĐƯỢC ƯU TIÊN
 --========================================================
 
 local function breakGeode(geode)
@@ -903,6 +894,11 @@ local function breakGeode(geode)
 
         task.wait(0.3)
 
+        -- Bật Auto Swing trước khi bắt đầu đập
+        if not isAutoSwingOn() then
+            enableAutoSwing()
+        end
+
         local lastTeleport,lastUpdate = 0,0
 
         while Running and AutoBreak
@@ -917,6 +913,7 @@ local function breakGeode(geode)
                 equipPickaxe()
             end
 
+            -- Kiểm tra trạng thái Auto Swing thực tế
             if not isAutoSwingOn() then
                 enableAutoSwing()
             end
@@ -1110,7 +1107,6 @@ end
 
 --========================================================
 -- COLLECT PET
--- ALWAYS RETURN TO FIXED HOME POSITION
 --========================================================
 
 local function collectPet(entry)
@@ -1174,7 +1170,6 @@ local function collectPet(entry)
         until os.clock()-startWait >= 2
     end)
 
-    -- Dù nhặt thành công hay thất bại đều trở về nhà
     safeTeleport(HOME_CFRAME)
 
     if collected then
@@ -1204,7 +1199,28 @@ BreakButton.MouseButton1Click:Connect(function()
     SetBreakVisual(AutoBreak)
     CurrentZoneIndex = 1
 
-    setStatus(AutoBreak and "Starting - Equip Pickaxe" or "Stopped")
+    if AutoBreak then
+        setStatus("Starting - Enabling Auto Swing")
+
+        -- Bật Auto Swing ngay khi bật Auto Break
+        task.spawn(function()
+            for i = 1,5 do
+                if not Running or not AutoBreak then
+                    break
+                end
+
+                if enableAutoSwing() then
+                    setStatus("Auto Swing ON - Starting Auto Break")
+                    break
+                end
+
+                task.wait(0.3)
+            end
+        end)
+    else
+        setStatus("Stopped")
+    end
+
     saveConfig()
 end)
 
@@ -1244,6 +1260,10 @@ LoadButton.MouseButton1Click:Connect(function()
 
     RateBox.Text = tostring(MinimumRate)
     ConfigInfo.Text = "Config loaded!"
+
+    if AutoBreak then
+        task.spawn(enableAutoSwing)
+    end
 end)
 
 --========================================================
@@ -1287,7 +1307,6 @@ end)
 
 --========================================================
 -- MAIN LOOP
--- AUTO COLLECT REQUEST HAS PRIORITY
 --========================================================
 
 local function mainLoop(generation)
@@ -1301,7 +1320,6 @@ local function mainLoop(generation)
             continue
         end
 
-        -- Ưu tiên nhặt pet trước khi tìm Geode
         if Collecting or CollectRequest then
             task.wait(0.08)
             continue
@@ -1329,16 +1347,15 @@ local function mainLoop(generation)
                 equipPickaxe()
             end
 
-            -- Giữ nguyên cách bật Auto Swing của FIX 5
+            -- Luôn đảm bảo Auto Swing đang ON
             if not isAutoSwingOn() then
                 local enabled = enableAutoSwing()
 
                 if not enabled then
-                    setStatus("Trying to Enable Auto Swing")
+                    setStatus("Auto Swing is OFF - Retrying")
                 end
             end
 
-            -- Kiểm tra lại yêu cầu nhặt pet trước khi đập
             if CollectRequest or Collecting then
                 return
             end
@@ -1368,7 +1385,6 @@ end
 
 --========================================================
 -- AUTO COLLECT LOOP
--- SCANS EVEN WHILE AUTO BREAK IS RUNNING
 --========================================================
 
 local CollectCooldown = {}
@@ -1382,7 +1398,6 @@ task.spawn(function()
             continue
         end
 
-        -- Nếu đã có yêu cầu nhặt pet thì chờ Auto Break nhường lượt
         if CollectRequest then
             if not BreakBusy and not Collecting then
                 local entry = CollectRequest
@@ -1408,8 +1423,6 @@ task.spawn(function()
         end
 
         local ok,err = pcall(function()
-            -- Không phụ thuộc BreakBusy:
-            -- đang đập Geode vẫn quét Pet bình thường.
             local pets = getEligiblePets()
 
             if #pets == 0 then
@@ -1417,7 +1430,6 @@ task.spawn(function()
                 return
             end
 
-            -- Pet có thu nhập cao nhất được ưu tiên
             table.sort(pets,function(a,b)
                 return a.Rate > b.Rate
             end)
@@ -1489,11 +1501,12 @@ refreshRarityButtons()
 
 RateBox.Text = tostring(MinimumRate)
 
-print("========== ALEXANDRIA GEODE FARM FIX 6 ==========")
+print("========== ALEXANDRIA GEODE FARM FIX 7 ==========")
 print("Geode Folder:",getGeodeFolder())
 print("Pet Folder:",getAreaAnimals())
 print("Pet Prompt: HumanoidRootPart.StealPrompt")
-print("Auto Swing: Original FIX 5 method")
+print("Auto Swing Path: PlayerGui.HUD.AutoSwing")
+print("Auto Swing State: TextLabel Auto Swing : ON/OFF")
 print("Auto Collect: Priority scan enabled")
 print("Auto Break: Pauses when eligible pet is found")
 print("HOME:",HOME_CFRAME)
