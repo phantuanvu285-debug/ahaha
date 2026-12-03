@@ -32,8 +32,8 @@ local SelectedZones = {}
 local ConfigFile = "AlexandriaGeode_Config.json"
 
 local HOME_CFRAME =
-    CFrame.new(-8.937836, 5.135785, -18.145508)
-    * CFrame.Angles(0, math.rad(-179.356), 0)
+    CFrame.new(17.319887, 5.135787, -29.041649)
+    * CFrame.Angles(0, math.rad(148.783), 0)
 
 local ZoneOptions = {
     "GreenFields", "WetLands", "WildWoods", "SandLands",
