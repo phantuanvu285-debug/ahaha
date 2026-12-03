@@ -1,19 +1,18 @@
 --========================================================
--- BRUSH AND STEAL AN EGG - FIX 12.1 FULL
--- BASE: FIX 12
--- AUTO COLLECT: WORKSPACE.GROUNDANIMALS
--- PICKUP: PICKUPPROMPT
--- FILTER: RARITY + MINIMUM INCOME
--- PRIORITY: HIGHEST INCOME FIRST
--- AUTO BREAK PAUSES DURING COLLECTION
--- AUTO EQUIP TOOTHBRUSH ONLY
--- AUTO BREAK: HP 0 -> NEXT ZONE IMMEDIATELY
+-- BRUSH AND STEAL AN EGG - FIX 12 FULL
+-- FIX 11 GUI + FEATURES PRESERVED
+-- AUTO BREAK: NEW BIOME / BRUSHSPOT STRUCTURE
 -- AUTO BRUSH: REAL GAME CALLBACK + AUTO RE-ENABLE
--- AUTO EQUIP BEST / CONFIG PRESERVED
+-- AUTO COLLECT: GROUND ANIMALS + RARITY + INCOME
+-- AUTO PICKUP: FIREPROXIMITYPROMPT
+-- AUTO RETURN HOME
+-- AUTO EQUIP BEST: OLD HANDLER PRESERVED
+-- CONFIG / MINIMIZE / CLOSE / DRAG / QUEUE TELEPORT
 --========================================================
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
+local VIM = game:GetService("VirtualInputManager")
 local HttpService = game:GetService("HttpService")
 
 local Player = Players.LocalPlayer
@@ -27,28 +26,25 @@ local AutoEquipBest = false
 local BreakBusy = false
 local Collecting = false
 local CollectRequest = nil
+
 local AutoEquipBusy = false
 local LastAutoEquip = 0
 
-local AutoBrushBusy = false
-local LastAutoBrushAttempt = 0
-local BrushEquipBusy = false
-
 local RecoveryGeneration = 0
 local MainHeartbeat = os.clock()
-local CurrentZoneIndex = 1
 
+local CurrentZoneIndex = 1
 local SelectedZones = {}
 local SelectedBreakZones = {}
-local SelectedRarities = {}
 
 local ConfigFile = "AlexandriaGeode_Config.json"
-local BrushToolName = "Toothbrush"
 
+-- UPDATED HOME POSITION
 local HOME_CFRAME =
     CFrame.new(2.518435, 2.998025, 24.735899)
     * CFrame.Angles(0, 1.867625, 0)
 
+-- OLD ZONES: PRESERVED
 local ZoneOptions = {
     "GreenFields", "WetLands", "WildWoods", "SandLands",
     "FrozenLands", "LavaLands", "OceanDepths", "AncientLands",
@@ -57,17 +53,32 @@ local ZoneOptions = {
     "Celestial Sky Citadel"
 }
 
+-- NEW ZONES: AUTO BREAK
 local BreakZoneOptions = {
-    "Forest", "Farm", "Beach", "Jungle", "Snowy Peaks",
-    "Haunted Swamp", "Magma Rift", "Sky Islands", "Neon City",
-    "Cosmos", "Dog Park", "Bug Garden", "Misty Woods",
-    "Lagoon", "Coral Reef", "Limited"
+    "Forest",
+    "Farm",
+    "Beach",
+    "Jungle",
+    "Snowy Peaks",
+    "Haunted Swamp",
+    "Magma Rift",
+    "Sky Islands",
+    "Neon City",
+    "Cosmos",
+    "Dog Park",
+    "Bug Garden",
+    "Misty Woods",
+    "Lagoon",
+    "Coral Reef",
+    "Limited"
 }
 
 local RarityOptions = {
     "Common", "UnCommon", "Rare", "Epic", "Legendary",
     "Mythic", "Cosmic", "Secret", "Eternal"
 }
+
+local SelectedRarities = {}
 
 for _,v in ipairs(ZoneOptions) do
     SelectedZones[v] = true
@@ -116,26 +127,28 @@ local function loadConfig()
 
     if not ok or type(data) ~= "table" then return end
 
-    for _,v in ipairs(ZoneOptions) do
-        if type(data.SelectedZones) == "table"
-            and data.SelectedZones[v] ~= nil then
-            SelectedZones[v] = data.SelectedZones[v] == true
+    if type(data.SelectedZones) == "table" then
+        for _,v in ipairs(ZoneOptions) do
+            if data.SelectedZones[v] ~= nil then
+                SelectedZones[v] = data.SelectedZones[v] == true
+            end
         end
     end
 
-    for _,v in ipairs(BreakZoneOptions) do
-        if type(data.SelectedBreakZones) == "table"
-            and data.SelectedBreakZones[v] ~= nil then
-            SelectedBreakZones[v] =
-                data.SelectedBreakZones[v] == true
+    if type(data.SelectedBreakZones) == "table" then
+        for _,v in ipairs(BreakZoneOptions) do
+            if data.SelectedBreakZones[v] ~= nil then
+                SelectedBreakZones[v] =
+                    data.SelectedBreakZones[v] == true
+            end
         end
     end
 
-    for _,v in ipairs(RarityOptions) do
-        if type(data.SelectedRarities) == "table"
-            and data.SelectedRarities[v] ~= nil then
-            SelectedRarities[v] =
-                data.SelectedRarities[v] == true
+    if type(data.SelectedRarities) == "table" then
+        for _,v in ipairs(RarityOptions) do
+            if data.SelectedRarities[v] ~= nil then
+                SelectedRarities[v] = data.SelectedRarities[v] == true
+            end
         end
     end
 
@@ -346,6 +359,7 @@ local StatusText = label(StatusPanel,"Status: Stopped",
     Color3.fromRGB(170,170,175))
 
 StatusText.Visible = false
+
 local StatusOpen = false
 
 StatusHeader.MouseButton1Click:Connect(function()
@@ -434,6 +448,7 @@ ZoneDisplay.MouseButton1Click:Connect(function()
     if open then
         local a = ZoneDisplay.AbsolutePosition
         local m = Main.AbsolutePosition
+
         ZoneList.Position = UDim2.fromOffset(
             a.X-m.X,a.Y-m.Y+ZoneDisplay.AbsoluteSize.Y+3)
     end
@@ -456,11 +471,24 @@ local AutoEquipButton,SetAutoEquipVisual =
     makeToggle(AutoEquipPanel,"Automatically equip best pets",37)
 
 --========================================================
+-- INFO PANEL
+--========================================================
+
+local InfoPanel = panel(FarmPage,"✧  Geode Information",
+    UDim2.fromOffset(307,88),UDim2.fromOffset(283,130))
+
+local GeodeInfo = label(InfoPanel,"Target: None",
+    UDim2.new(1,-20,0,22),UDim2.fromOffset(12,40),10)
+
+local HPInfo = label(InfoPanel,"Health: --",
+    UDim2.new(1,-20,0,22),UDim2.fromOffset(12,67),10)
+
+--========================================================
 -- AUTO COLLECT PANEL
 --========================================================
 
 local CollectPanel = panel(FarmPage,"✦  Auto Collect",
-    UDim2.fromOffset(307,88),UDim2.fromOffset(283,270))
+    UDim2.fromOffset(307,230),UDim2.fromOffset(283,270))
 
 local CollectButton,SetCollectVisual =
     makeToggle(CollectPanel,"Auto Collect",37)
@@ -561,6 +589,7 @@ UIS.InputChanged:Connect(function(input)
         or input.UserInputType == Enum.UserInputType.Touch
     ) then
         local d = input.Position-dragStart
+
         Main.Position = UDim2.new(
             startPos.X.Scale,startPos.X.Offset+d.X,
             startPos.Y.Scale,startPos.Y.Offset+d.Y)
@@ -613,71 +642,7 @@ local function safeTeleport(cf)
 end
 
 --========================================================
--- AUTO EQUIP TOOTHBRUSH ONLY
---========================================================
-
-local function isBrushEquipped()
-    local character = getCharacter()
-    local tool = character and character:FindFirstChild(BrushToolName)
-
-    return tool ~= nil and tool:IsA("Tool")
-end
-
-local function equipBrush()
-    if isBrushEquipped() then
-        return true
-    end
-
-    if BrushEquipBusy then
-        return false
-    end
-
-    BrushEquipBusy = true
-
-    local ok,result = pcall(function()
-        local character = getCharacter()
-        local backpack = Player:FindFirstChildOfClass("Backpack")
-        local humanoid = character
-            and character:FindFirstChildOfClass("Humanoid")
-
-        if not humanoid then
-            return false
-        end
-
-        local tool = backpack and backpack:FindFirstChild(BrushToolName)
-
-        if not tool or not tool:IsA("Tool") then
-            warn("[AUTO BRUSH] Không tìm thấy Toothbrush")
-            return false
-        end
-
-        humanoid:EquipTool(tool)
-
-        local start = os.clock()
-
-        repeat
-            task.wait(0.05)
-
-            if isBrushEquipped() then
-                return true
-            end
-        until os.clock()-start >= 2
-
-        return isBrushEquipped()
-    end)
-
-    BrushEquipBusy = false
-
-    if not ok then
-        warn("[AUTO BRUSH] Equip error:",result)
-        return false
-    end
-
-    return result == true
-end
-
---========================================================
--- BIOMES / BRUSHSPOT
+-- NEW AUTO BREAK: BIOMES / BRUSHSPOT
 --========================================================
 
 local function getBiomesFolder()
@@ -812,8 +777,305 @@ local function getSafeBrushSpotCFrame(spot)
 end
 
 --========================================================
+-- OLD GEODE FUNCTIONS - PRESERVED
+--========================================================
+
+local function getGeodeFolder()
+    local functional = workspace:FindFirstChild("Functional")
+    local spawns = functional and functional:FindFirstChild("Spawns")
+
+    return spawns and spawns:FindFirstChild("Eggs")
+end
+
+local function getGeodePosition(geode)
+    if not geode then return nil end
+
+    local ok,cf = pcall(function()
+        return geode:GetPivot()
+    end)
+
+    if ok and cf then
+        return cf.Position
+    end
+
+    local part = geode:FindFirstChildWhichIsA("BasePart",true)
+    return part and part.Position
+end
+
+local function getSelectedZoneList()
+    local list = {}
+
+    for _,zone in ipairs(ZoneOptions) do
+        if SelectedZones[zone] then
+            table.insert(list,zone)
+        end
+    end
+
+    return list
+end
+
+local function getCurrentZone()
+    local list = getSelectedZoneList()
+
+    if #list == 0 then return nil end
+    if CurrentZoneIndex > #list then CurrentZoneIndex = 1 end
+
+    return list[CurrentZoneIndex]
+end
+
+local function advanceZone()
+    local list = getSelectedZoneList()
+
+    if #list == 0 then
+        CurrentZoneIndex = 1
+        return
+    end
+
+    CurrentZoneIndex += 1
+
+    if CurrentZoneIndex > #list then
+        CurrentZoneIndex = 1
+    end
+end
+
+local function findGeode(zoneName)
+    local folder = getGeodeFolder()
+
+    if not folder or not zoneName then
+        return nil
+    end
+
+    local root = getHRP()
+    local best,bestHP,bestDistance = nil,-1,math.huge
+
+    for _,geode in ipairs(folder:GetDescendants()) do
+        if geode:IsA("Model") then
+            local area = geode:GetAttribute("Area")
+            local hp = tonumber(geode:GetAttribute("Health")) or 0
+            local maxHP = tonumber(geode:GetAttribute("MaxHealth")) or 0
+
+            if area == zoneName and hp > 0 and maxHP > 0 then
+                local pos = getGeodePosition(geode)
+
+                if pos then
+                    local distance = root
+                        and (root.Position-pos).Magnitude or 0
+
+                    if hp > bestHP or
+                        (hp == bestHP and distance < bestDistance) then
+                        best = geode
+                        bestHP = hp
+                        bestDistance = distance
+                    end
+                end
+            end
+        end
+    end
+
+    return best
+end
+
+--========================================================
+-- PICKAXE - PRESERVED
+--========================================================
+
+local function isPickaxeEquipped()
+    local c = getCharacter()
+    return c and c:FindFirstChild("Pickaxe") ~= nil
+end
+
+local function equipPickaxe()
+    if isPickaxeEquipped() then
+        return true
+    end
+
+    pcall(function()
+        VIM:SendKeyEvent(true,Enum.KeyCode.Two,false,game)
+        task.wait(0.08)
+        VIM:SendKeyEvent(false,Enum.KeyCode.Two,false,game)
+    end)
+
+    local start = os.clock()
+
+    repeat
+        if isPickaxeEquipped() then
+            return true
+        end
+        task.wait(0.1)
+    until os.clock()-start > 1.5
+
+    local c = getCharacter()
+    local backpack = Player:FindFirstChildOfClass("Backpack")
+    local humanoid = c and c:FindFirstChildOfClass("Humanoid")
+    local tool = backpack and backpack:FindFirstChild("Pickaxe")
+
+    if humanoid and tool then
+        pcall(function()
+            humanoid:EquipTool(tool)
+        end)
+    end
+
+    start = os.clock()
+
+    repeat
+        if isPickaxeEquipped() then
+            return true
+        end
+        task.wait(0.1)
+    until os.clock()-start > 2
+
+    return isPickaxeEquipped()
+end
+
+--========================================================
+-- AUTO SWING - PRESERVED
+--========================================================
+
+local AutoSwingButton = nil
+local AutoSwingLabel = nil
+local SwingActivationBusy = false
+
+local function getAutoSwingObjects()
+    local hud = PlayerGui:FindFirstChild("HUD")
+    if not hud then
+        return nil,nil
+    end
+
+    local btn = hud:FindFirstChild("AutoSwing")
+
+    if not btn or not btn:IsA("GuiButton") then
+        return nil,nil
+    end
+
+    local main = btn:FindFirstChild("Main")
+    local text = main and main:FindFirstChild("TextLabel")
+
+    return btn,text
+end
+
+local function getAutoSwingState()
+    local btn,text = getAutoSwingObjects()
+
+    AutoSwingButton = btn
+    AutoSwingLabel = text
+
+    if not btn or not text then
+        return nil
+    end
+
+    local state = text.Text:upper()
+
+    if state:find("OFF",1,true) then
+        return false
+    end
+
+    if state:find("ON",1,true) then
+        return true
+    end
+
+    return nil
+end
+
+local function isAutoSwingOn()
+    return getAutoSwingState() == true
+end
+
+local function getGameAutoSwingToggle()
+    if type(getconnections) ~= "function"
+        or type(getupvalues) ~= "function" then
+        return nil
+    end
+
+    local btn = getAutoSwingObjects()
+
+    if not btn then
+        return nil
+    end
+
+    local ok,connections = pcall(function()
+        return getconnections(btn.Activated)
+    end)
+
+    if not ok or not connections then
+        return nil
+    end
+
+    for _,connection in ipairs(connections) do
+        local fn = connection.Function
+
+        if fn and connection.Enabled then
+            local success,upvalues = pcall(getupvalues,fn)
+
+            if success and type(upvalues) == "table" then
+                for _,value in pairs(upvalues) do
+                    if type(value) == "table"
+                        and type(value.Toggle) == "function" then
+                        return value.Toggle
+                    end
+                end
+            end
+        end
+    end
+
+    return nil
+end
+
+local function enableAutoSwing()
+    if SwingActivationBusy then
+        return false
+    end
+
+    local state = getAutoSwingState()
+
+    if state == true then
+        return true
+    end
+
+    if state == nil then
+        return false
+    end
+
+    local toggle = getGameAutoSwingToggle()
+
+    if not toggle then
+        warn("[AUTO SWING] Cannot find game Toggle function")
+        return false
+    end
+
+    SwingActivationBusy = true
+
+    local ok,err = pcall(toggle)
+
+    if not ok then
+        warn("[AUTO SWING] Toggle error:",err)
+        SwingActivationBusy = false
+        return false
+    end
+
+    local start = os.clock()
+
+    repeat
+        task.wait(0.1)
+
+        if getAutoSwingState() == true then
+            SwingActivationBusy = false
+            print("[AUTO SWING] Successfully enabled")
+            return true
+        end
+    until os.clock()-start >= 2
+
+    SwingActivationBusy = false
+    warn("[AUTO SWING] Toggle called but state is still OFF")
+
+    return isAutoSwingOn()
+end
+
+--========================================================
 -- AUTO BRUSH - REAL GAME CALLBACK
 --========================================================
+
+local AutoBrushBusy = false
+local LastAutoBrushAttempt = 0
 
 local function getAutoBrushButton()
     local gui = PlayerGui:FindFirstChild("AutoBrush")
@@ -895,6 +1157,7 @@ end
 
 local function getAutoBrushState()
     local callback = getAutoBrushCallback()
+
     if not callback then return nil end
 
     return readAutoBrushState(callback)
@@ -917,6 +1180,7 @@ local function enableAutoBrush()
     end
 
     if state ~= false then
+        warn("[AUTO BRUSH] Cannot read current state")
         return false
     end
 
@@ -954,7 +1218,7 @@ local function enableAutoBrush()
 end
 
 --========================================================
--- AUTO EQUIP BEST - REAL GAME HANDLER
+-- AUTO EQUIP BEST - REAL GAME HANDLER PRESERVED
 --========================================================
 
 local function getEquipBestButton()
@@ -974,17 +1238,23 @@ local function equipBestPets(force)
         return false
     end
 
-    if AutoEquipBusy or os.clock()-LastAutoEquip < 2 then
+    if AutoEquipBusy then
+        return false
+    end
+
+    if os.clock()-LastAutoEquip < 2 then
         return false
     end
 
     if type(getconnections) ~= "function" then
+        warn("[AUTO EQUIP] getconnections unavailable")
         return false
     end
 
     local btn = getEquipBestButton()
 
     if not btn or not btn:IsA("GuiButton") then
+        warn("[AUTO EQUIP] EquipBest button not found")
         return false
     end
 
@@ -993,12 +1263,14 @@ local function equipBestPets(force)
     end)
 
     if not ok or not connections then
+        warn("[AUTO EQUIP] Cannot read button connections")
         return false
     end
 
     AutoEquipBusy = true
     LastAutoEquip = os.clock()
 
+    local handlerFound = false
     local callSuccess = false
     local callError = nil
 
@@ -1006,6 +1278,7 @@ local function equipBestPets(force)
         local fn = connection.Function
 
         if connection.Enabled and type(fn) == "function" then
+            handlerFound = true
             callSuccess,callError = pcall(fn)
             break
         end
@@ -1029,6 +1302,7 @@ local function equipBestPets(force)
     AutoEquipBusy = false
 
     if callSuccess then
+        print("[AUTO EQUIP] Equip Best called | Equipped:",equippedCount)
         CollectInfo.Text = "Auto Equip Best: "..equippedCount.." pets"
         return true
     end
@@ -1040,176 +1314,88 @@ local function equipBestPets(force)
 end
 
 --========================================================
--- BREAK BRUSHSPOT
+-- OLD SAFE GEODE POSITION - PRESERVED
 --========================================================
 
-local function breakBrushSpot(spot,zoneName)
-    if BreakBusy or Collecting or CollectRequest
-        or not spot or not spot.Parent or not AutoBreak then
-        return false
+local function getSafeGeodeCFrame(geode)
+    if not geode or not geode.Parent then
+        return nil
     end
 
-    BreakBusy = true
+    local pos = getGeodePosition(geode)
+    if not pos then return nil end
 
-    local generation = RecoveryGeneration
-    local destroyed = false
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
 
-    local ok,err = pcall(function()
-        if not equipBrush() then
-            setStatus("Waiting for Toothbrush")
-            return
-        end
+    local exclude = {geode}
+    local c = getCharacter()
 
-        local targetCF = getSafeBrushSpotCFrame(spot)
-
-        setStatus("Teleporting to "..zoneName)
-
-        if not targetCF then
-            error("Cannot get BrushSpot position")
-        end
-
-        if not safeTeleport(targetCF) then
-            error("Teleport failed")
-        end
-
-        task.wait(0.35)
-
-        equipBrush()
-        enableAutoBrush()
-
-        local lastTeleport = 0
-        local lastUpdate = 0
-
-        while Running and AutoBreak
-            and generation == RecoveryGeneration
-            and not CollectRequest
-            and not Collecting do
-
-            local hp,maxHP = getBrushSpotHealth(spot)
-
-            if not spot.Parent or hp <= 0 then
-                destroyed = true
-                setStatus("Destroyed "..zoneName.." - Next Target")
-                break
-            end
-
-            if not isBrushEquipped() then
-                equipBrush()
-                enableAutoBrush()
-            end
-
-            if os.clock()-lastUpdate > 0.25 then
-                lastUpdate = os.clock()
-                setStatus("Brushing "..zoneName.." | HP: "..hp.."/"..maxHP)
-            end
-
-            if os.clock()-lastTeleport > 1 then
-                lastTeleport = os.clock()
-
-                local root = getHRP()
-                local pos = getBrushSpotPosition(spot)
-
-                if root and pos and (root.Position-pos).Magnitude > 25 then
-                    local cf = getSafeBrushSpotCFrame(spot)
-
-                    if cf then
-                        safeTeleport(cf)
-                    end
-                end
-            end
-
-            if getAutoBrushState() == false then
-                enableAutoBrush()
-            end
-
-            MainHeartbeat = os.clock()
-            task.wait(0.15)
-        end
-
-        local finalHP = tonumber(spot:GetAttribute("Health")) or 0
-
-        if not spot.Parent or finalHP <= 0 then
-            destroyed = true
-            setStatus("BrushSpot finished - Next Target")
-        elseif CollectRequest or Collecting then
-            setStatus("Pet detected - Pausing Auto Break")
-        end
-    end)
-
-    BreakBusy = false
-
-    if not ok then
-        setStatus("Break Error: "..tostring(err))
-        warn("[AUTO BREAK]",err)
+    if c then
+        table.insert(exclude,c)
     end
 
-    return destroyed
+    params.FilterDescendantsInstances = exclude
+
+    local result = workspace:Raycast(
+        pos+Vector3.new(0,35,0),
+        Vector3.new(0,-120,0),
+        params
+    )
+
+    local y = result and result.Position.Y+4.5 or pos.Y+6
+    local root = getHRP()
+    local rotation = root and root.CFrame.Rotation or CFrame.identity
+
+    return CFrame.new(pos.X,y,pos.Z)*rotation
 end
 
 --========================================================
--- AUTO COLLECT - GROUND ANIMALS
+-- NEW AUTO COLLECT: GROUND ANIMALS
 --========================================================
 
-local function getAreaAnimals()
+local function getGroundAnimals()
     return workspace:FindFirstChild("GroundAnimals")
 end
 
-local function findAnimalLabel(model,labelName)
-    if not model then return nil end
-
-    local labelPoint = model:FindFirstChild("LabelPoint",true)
-    if not labelPoint then return nil end
-
-    local labelFrame = labelPoint:FindFirstChild("Label",true)
-    if not labelFrame then
-        labelFrame = labelPoint
+local function getGroundAnimalInfo(model)
+    if not model or not model.Parent then
+        return nil
     end
 
-    local item = labelFrame:FindFirstChild(labelName,true)
+    local animalName = model:GetAttribute("Animal") or model.Name
+    local rarity = nil
+    local incomeText = nil
+    local prompt = nil
 
-    if item and (item:IsA("TextLabel") or item:IsA("TextButton")) then
-        return item.Text
-    end
-
-    return nil
-end
-
-local function getAnimalPrompt(model)
-    if not model then return nil end
-
+    -- Find actual visual model A_xx and its LabelPoint.Label
     for _,obj in ipairs(model:GetDescendants()) do
-        if obj:IsA("ProximityPrompt")
-            and obj.Name == "PickupPrompt" then
-            return obj
-        end
-    end
+        if obj.Name == "Label" then
+            local rarityLabel = obj:FindFirstChild("Rarity")
+            local incomeLabel = obj:FindFirstChild("Income")
 
-    return nil
-end
-
-local function getAnimalTargetPosition(model,prompt)
-    if prompt and prompt.Parent then
-        local current = prompt.Parent
-
-        while current and current ~= model do
-            if current:IsA("BasePart") then
-                return current.Position
+            if rarityLabel and rarityLabel:IsA("TextLabel") then
+                rarity = rarityLabel.Text
             end
 
-            current = current.Parent
+            if incomeLabel and incomeLabel:IsA("TextLabel") then
+                incomeText = incomeLabel.Text
+            end
+        end
+
+        if obj:IsA("ProximityPrompt")
+            and obj.Name == "PickupPrompt" then
+            prompt = obj
         end
     end
 
-    local ok,pivot = pcall(function()
-        return model:GetPivot()
-    end)
-
-    if ok and pivot then
-        return pivot.Position
-    end
-
-    local part = model:FindFirstChildWhichIsA("BasePart",true)
-    return part and part.Position
+    return {
+        Model = model,
+        Animal = tostring(animalName),
+        Rarity = rarity,
+        IncomeText = incomeText,
+        Prompt = prompt
+    }
 end
 
 local function parseRate(text)
@@ -1255,30 +1441,27 @@ local function rarityMatches(rarity)
 end
 
 local function getEligiblePets()
-    local folder = getAreaAnimals()
-    if not folder then return {} end
+    local folder = getGroundAnimals()
+
+    if not folder then
+        return {}
+    end
 
     local pets = {}
 
-    for _,pet in ipairs(folder:GetChildren()) do
-        if pet:IsA("Model") then
-            local prompt = getAnimalPrompt(pet)
+    for _,model in ipairs(folder:GetChildren()) do
+        if model:IsA("Model") then
+            local info = getGroundAnimalInfo(model)
 
-            if prompt and prompt.Parent then
-                local rarity = findAnimalLabel(pet,"Rarity")
-                local rateText = findAnimalLabel(pet,"Income")
-                local rate = parseRate(rateText)
+            if info and info.Prompt and info.Rarity and info.IncomeText then
+                local rate = parseRate(info.IncomeText)
 
-                if rarityMatches(rarity) and rate >= MinimumRate then
-                    table.insert(pets,{
-                        Model = pet,
-                        Prompt = prompt,
-                        Folder = folder,
-                        Rarity = rarity,
-                        Rate = rate,
-                        RateText = rateText or "?",
-                        TargetPosition = getAnimalTargetPosition(pet,prompt)
-                    })
+                if rarityMatches(info.Rarity) and rate >= MinimumRate then
+                    info.Rate = rate
+                    info.RateText = info.IncomeText
+                    info.Folder = folder
+
+                    table.insert(pets,info)
                 end
             end
         end
@@ -1287,70 +1470,94 @@ local function getEligiblePets()
     return pets
 end
 
--- Prompt.Enabled có thể đang false ở trạng thái scan.
--- Vẫn thử kích hoạt prompt, không loại pet chỉ vì Enabled=false.
-local function activateStealPrompt(prompt)
-    if not prompt or not prompt.Parent then
+--========================================================
+-- PICKUP STATE CHECK
+--========================================================
+
+local function hasCarrySignal()
+    local character = getCharacter()
+
+    local function truthyAttribute(obj,name)
+        if not obj then return false end
+
+        local value = obj:GetAttribute(name)
+
+        if value == true then return true end
+        if type(value) == "string" and value ~= "" then return true end
+        if type(value) == "number" and value ~= 0 then return true end
+
         return false
     end
 
-    local attempted = false
-
-    if type(fireproximityprompt) == "function" then
-        local ok = pcall(function()
-            fireproximityprompt(prompt,0.35)
-        end)
-
-        if ok then
-            attempted = true
-        end
+    if truthyAttribute(Player,"CarriedAnimal")
+        or truthyAttribute(Player,"CarryPredict")
+        or truthyAttribute(Player,"HandsFull")
+        or truthyAttribute(Player,"AnimalUid") then
+        return true
     end
 
-    if not attempted then
-        local ok = pcall(function()
-            prompt:InputHoldBegin()
-            task.wait(math.max(prompt.HoldDuration,0.35))
-            prompt:InputHoldEnd()
-        end)
-
-        attempted = ok
-    end
-
-    return attempted
-end
-
-local function hasCarryChanged(beforeAttributes,character)
-    local names = {
-        "CarriedAnimal",
-        "CarryPredict",
-        "HandsFull",
-        "AnimalUid",
-        "EggUid"
-    }
-
-    for _,name in ipairs(names) do
-        local now = Player:GetAttribute(name)
-
-        if now ~= beforeAttributes[name] and now ~= nil then
+    if character then
+        if truthyAttribute(character,"CarriedAnimal")
+            or truthyAttribute(character,"CarryPredict")
+            or truthyAttribute(character,"HandsFull")
+            or truthyAttribute(character,"AnimalUid") then
             return true
         end
 
-        if character then
-            local charValue = character:GetAttribute(name)
-
-            if charValue ~= beforeAttributes["Character_"..name]
-                and charValue ~= nil then
-                return true
-            end
+        if character:FindFirstChild("LocalHeld",true) then
+            return true
         end
-    end
-
-    if character and character:FindFirstChild("LocalHeld",true) then
-        return true
     end
 
     return false
 end
+
+local function activatePickupPrompt(prompt)
+    if not prompt or not prompt.Parent then
+        return false
+    end
+
+    -- Do not reject Enabled=false:
+    -- user confirmed this prompt can still be activated in their executor.
+    if type(fireproximityprompt) == "function" then
+        local ok = pcall(function()
+            fireproximityprompt(prompt,1)
+        end)
+
+        if ok then
+            return true
+        end
+    end
+
+    -- Fallback if executor does not expose fireproximityprompt.
+    local ok = pcall(function()
+        prompt:InputHoldBegin()
+        task.wait(math.max(prompt.HoldDuration,0.25))
+        prompt:InputHoldEnd()
+    end)
+
+    return ok
+end
+
+local function getAnimalTargetCFrame(model)
+    if not model or not model.Parent then
+        return nil
+    end
+
+    local ok,cf = pcall(function()
+        return model:GetPivot()
+    end)
+
+    if not ok or not cf then
+        return nil
+    end
+
+    return cf * CFrame.new(0,0,2)
+end
+
+--========================================================
+-- COLLECT GROUND ANIMAL
+--========================================================
 
 local function collectPet(entry)
     if Collecting or not AutoCollect or BreakBusy then
@@ -1368,66 +1575,50 @@ local function collectPet(entry)
         return false
     end
 
-    local character = getCharacter()
-    local root = getHRP()
-
-    if not character or not root then
-        return false
-    end
-
     Collecting = true
     CollectRequest = nil
 
     local activated = false
     local collected = false
 
-    local beforeAttributes = {}
-
-    local attributeNames = {
-        "CarriedAnimal",
-        "CarryPredict",
-        "HandsFull",
-        "AnimalUid",
-        "EggUid"
-    }
-
-    for _,name in ipairs(attributeNames) do
-        beforeAttributes[name] = Player:GetAttribute(name)
-        beforeAttributes["Character_"..name] =
-            character:GetAttribute(name)
-    end
-
     local ok,err = pcall(function()
-        local targetPosition = getAnimalTargetPosition(pet,prompt)
+        local targetCF = getAnimalTargetCFrame(pet)
 
-        if not targetPosition then
-            error("Cannot find animal position")
+        if not targetCF then
+            error("Cannot get GroundAnimal position")
         end
 
-        local targetCF =
-            CFrame.new(targetPosition+Vector3.new(0,0,3))
-            * root.CFrame.Rotation
+        setStatus("Going to "..entry.Animal.." | "..entry.Rarity)
+        CollectInfo.Text = "Target: "..entry.Animal.." | "..entry.RateText
 
-        setStatus("Moving to "..tostring(entry.Model:GetAttribute("Animal") or pet.Name))
-        CollectInfo.Text =
-            "Target: "..tostring(entry.Model:GetAttribute("Animal") or pet.Name)
-            .." | "..entry.RateText
+        if not safeTeleport(targetCF) then
+            error("Teleport to animal failed")
+        end
 
-        safeTeleport(targetCF)
-        task.wait(0.3)
+        task.wait(0.25)
 
         if not AutoCollect then
             return
         end
 
-        -- Kích hoạt prompt lần đầu.
-        activated = activateStealPrompt(prompt)
+        local beforeParent = pet.Parent
+        local beforePromptParent = prompt.Parent
 
-        local startWait = os.clock()
-        local retryAt = startWait + 0.65
+        activated = activatePickupPrompt(prompt)
+
+        if not activated then
+            error("Pickup prompt activation failed")
+        end
+
+        local started = os.clock()
 
         repeat
             task.wait(0.1)
+
+            if hasCarrySignal() then
+                collected = true
+                break
+            end
 
             if not pet:IsDescendantOf(folder) then
                 collected = true
@@ -1439,29 +1630,30 @@ local function collectPet(entry)
                 break
             end
 
-            if hasCarryChanged(beforeAttributes,getCharacter()) then
+            -- The game may locally remove or hide the picked model.
+            if beforeParent and pet.Parent ~= beforeParent then
                 collected = true
                 break
             end
 
-            -- Thử lại một lần nếu pet vẫn còn tại chỗ.
-            if os.clock() >= retryAt and not collected then
-                activateStealPrompt(prompt)
-                retryAt = math.huge
+            if beforePromptParent and prompt.Parent ~= beforePromptParent then
+                collected = true
+                break
             end
 
-        until os.clock()-startWait >= 3
+        until os.clock()-started >= 3
     end)
 
-    -- Luôn đưa nhân vật về HOME sau khi thử nhặt.
-    safeTeleport(HOME_CFRAME)
+    -- Return home after each pickup attempt.
+    if Running then
+        safeTeleport(HOME_CFRAME)
+    end
 
     if collected then
         CollectInfo.Text =
-            "Collected: "..tostring(pet:GetAttribute("Animal") or pet.Name)
-            .." | "..entry.RateText.." | HOME"
+            "Collected: "..entry.Animal.." | "..entry.RateText.." | HOME"
 
-        setStatus("Pet Collected - Returning to Auto Break")
+        setStatus("Pet collected - Returned HOME")
 
         if AutoEquipBest then
             task.spawn(function()
@@ -1476,14 +1668,112 @@ local function collectPet(entry)
         if not ok then
             CollectInfo.Text = "Collect error: "..tostring(err)
         elseif activated then
-            CollectInfo.Text = "Pickup attempted: "..pet.Name.." | HOME"
+            CollectInfo.Text = "Pickup sent - Not confirmed: "..entry.Animal
         else
-            CollectInfo.Text = "Pickup failed: "..pet.Name.." | HOME"
+            CollectInfo.Text = "Pickup failed: "..entry.Animal
         end
+
+        setStatus("Pickup not confirmed - Scanning again")
     end
 
     Collecting = false
+
     return collected
+end
+
+--========================================================
+-- NEW BREAK BRUSHSPOT
+--========================================================
+
+local function breakBrushSpot(spot,zoneName)
+    if BreakBusy or Collecting or CollectRequest
+        or not spot or not spot.Parent or not AutoBreak then
+        return
+    end
+
+    BreakBusy = true
+
+    local generation = RecoveryGeneration
+
+    local ok,err = pcall(function()
+        local targetCF = getSafeBrushSpotCFrame(spot)
+
+        setStatus("Teleporting to "..zoneName)
+
+        if not targetCF then
+            error("Cannot get BrushSpot position")
+        end
+
+        if not safeTeleport(targetCF) then
+            error("Teleport failed")
+        end
+
+        task.wait(0.35)
+
+        enableAutoBrush()
+
+        local lastTeleport = 0
+        local lastUpdate = 0
+
+        while Running and AutoBreak
+            and generation == RecoveryGeneration
+            and spot.Parent
+            and (tonumber(spot:GetAttribute("Health")) or 0) > 0
+            and not CollectRequest
+            and not Collecting do
+
+            local hp,maxHP = getBrushSpotHealth(spot)
+
+            if hp <= 0 then
+                break
+            end
+
+            if os.clock()-lastUpdate > 0.25 then
+                lastUpdate = os.clock()
+
+                GeodeInfo.Text = "Target: "..zoneName.." / BrushSpot"
+                HPInfo.Text = "Health: "..hp.." / "..maxHP
+
+                setStatus("Brushing "..zoneName.." | HP: "..hp)
+            end
+
+            if os.clock()-lastTeleport > 1 then
+                lastTeleport = os.clock()
+
+                local root = getHRP()
+                local pos = getBrushSpotPosition(spot)
+
+                if root and pos and (root.Position-pos).Magnitude > 25 then
+                    local cf = getSafeBrushSpotCFrame(spot)
+
+                    if cf then
+                        safeTeleport(cf)
+                    end
+                end
+            end
+
+            if getAutoBrushState() == false then
+                enableAutoBrush()
+            end
+
+            MainHeartbeat = os.clock()
+            task.wait(0.15)
+        end
+
+        if CollectRequest or Collecting then
+            setStatus("Pet detected - Pausing Auto Break")
+        elseif not spot.Parent or
+            (tonumber(spot:GetAttribute("Health")) or 0) <= 0 then
+            setStatus("BrushSpot finished - Finding Next")
+        end
+    end)
+
+    BreakBusy = false
+
+    if not ok then
+        setStatus("Break Error: "..tostring(err))
+        warn("[AUTO BREAK]",err)
+    end
 end
 
 --========================================================
@@ -1496,13 +1786,12 @@ BreakButton.MouseButton1Click:Connect(function()
     CurrentZoneIndex = 1
 
     if AutoBreak then
-        setStatus("Starting - Equipping Toothbrush")
+        setStatus("Starting - Enabling Auto Brush")
 
         task.spawn(function()
             task.wait(0.1)
 
             if Running and AutoBreak then
-                equipBrush()
                 enableAutoBrush()
             end
         end)
@@ -1588,7 +1877,6 @@ LoadButton.MouseButton1Click:Connect(function()
             task.wait(0.2)
 
             if Running and AutoBreak then
-                equipBrush()
                 enableAutoBrush()
             end
         end)
@@ -1636,7 +1924,7 @@ Close.MouseButton1Click:Connect(function()
 end)
 
 --========================================================
--- MAIN LOOP - HP 0 -> NEXT ZONE
+-- MAIN LOOP - NEW BRUSHSPOT AUTO BREAK
 --========================================================
 
 local function mainLoop(generation)
@@ -1693,21 +1981,23 @@ local function mainLoop(generation)
             local brushSpot = findBrushSpot(zone)
 
             if brushSpot then
-                local hp = getBrushSpotHealth(brushSpot)
+                local hp,maxHP = getBrushSpotHealth(brushSpot)
+
+                GeodeInfo.Text = "Target: "..zone.." / BrushSpot"
+                HPInfo.Text = "Health: "..hp.." / "..maxHP
 
                 setStatus("Found BrushSpot in "..zone.." | "..hp.." HP")
 
-                local destroyed = breakBrushSpot(brushSpot,zone)
+                breakBrushSpot(brushSpot,zone)
 
-                if destroyed
-                    or not brushSpot.Parent
+                if not brushSpot.Parent
                     or (tonumber(brushSpot:GetAttribute("Health")) or 0) <= 0 then
-
-                    setStatus("HP 0 - Moving to next zone")
                     advanceBreakZone()
                 end
             else
                 setStatus("No active BrushSpot in "..zone)
+                GeodeInfo.Text = "Target: None"
+                HPInfo.Text = "Health: --"
                 advanceBreakZone()
                 task.wait(0.25)
             end
@@ -1724,12 +2014,10 @@ local function mainLoop(generation)
 end
 
 --========================================================
--- AUTO COLLECT LOOP - HIGHEST INCOME FIRST
+-- AUTO COLLECT LOOP - GROUND ANIMALS
 --========================================================
 
-local CollectCooldown = setmetatable({},{
-    __mode = "k"
-})
+local CollectCooldown = {}
 
 task.spawn(function()
     while Running and Gui.Parent do
@@ -1769,7 +2057,7 @@ task.spawn(function()
             if #pets == 0 then
                 CollectInfo.Text = AutoEquipBest
                     and "Auto Equip Best: ON | No matching Pet"
-                    or "No matching Pet"
+                    or "No matching GroundAnimal"
                 return
             end
 
@@ -1781,24 +2069,30 @@ task.spawn(function()
 
             for _,entry in ipairs(pets) do
                 local model = entry.Model
-                local last = CollectCooldown[model] or 0
 
-                if os.clock()-last > 4 then
-                    best = entry
-                    break
+                if model and model.Parent then
+                    local key = model:GetFullName()
+                    local last = CollectCooldown[key] or 0
+
+                    if os.clock()-last > 4 then
+                        best = entry
+                        break
+                    end
                 end
             end
 
             if best then
-                CollectCooldown[best.Model] = os.clock()
+                local key = best.Model:GetFullName()
+
+                CollectCooldown[key] = os.clock()
                 CollectRequest = best
 
                 CollectInfo.Text =
-                    "Pet Priority: "
-                    ..tostring(best.Model:GetAttribute("Animal") or best.Model.Name)
+                    "Priority: "..best.Animal
+                    .." | "..best.Rarity
                     .." | "..best.RateText
 
-                setStatus("Pet Found - Pausing Auto Break")
+                setStatus("GroundAnimal found - Pausing Auto Break")
             end
         end)
 
@@ -1821,13 +2115,10 @@ task.spawn(function()
             continue
         end
 
-        if not isBrushEquipped() then
-            equipBrush()
-        end
-
         local state = getAutoBrushState()
 
         if state == false then
+            print("[AUTO BRUSH] OFF detected - turning ON")
             enableAutoBrush()
         elseif state == nil then
             local callback = getAutoBrushCallback()
@@ -1875,21 +2166,23 @@ refreshRarityButtons()
 
 RateBox.Text = tostring(MinimumRate)
 
-print("========== BRUSH AND STEAL AN EGG FIX 12.1 ==========")
-print("Ground Animals:",workspace:FindFirstChild("GroundAnimals"))
-print("Auto Break Zones:",#BreakZoneOptions)
-print("Brush Tool:",BrushToolName)
-print("Auto Break: HP 0 -> NEXT ZONE")
+print("========== BRUSH AND STEAL AN EGG FIX 12 ==========")
+print("GroundAnimals:",getGroundAnimals())
+print("New Auto Break Zones:",#BreakZoneOptions)
+print("Old Geode Folder (preserved):",getGeodeFolder())
 print("Auto Brush: REAL GAME CALLBACK + AUTO RE-ENABLE")
-print("Auto Collect: GROUND ANIMALS / PICKUP PROMPT")
-print("Auto Collect Filter: RARITY + MINIMUM INCOME")
-print("Auto Collect Priority: HIGHEST INCOME FIRST")
-print("Auto Equip Best: REAL GAME BUTTON HANDLER")
+print("Auto Equip Best: REAL GAME BUTTON HANDLER PRESERVED")
+print("Auto Collect: GROUND ANIMALS + RARITY + INCOME")
+print("Pickup: PickupPrompt / fireproximityprompt")
+print("Break target: Workspace.Biomes.[Zone].Spots.BrushSpot")
 print("Home:",HOME_CFRAME)
+print("Rarity filter:",#RarityOptions,"options")
+print("Minimum income:",MinimumRate)
 print("===================================================")
 
 task.spawn(mainLoop,RecoveryGeneration)
 
+-- AUTO EQUIP ON START IF CONFIG ENABLED
 if AutoEquipBest then
     task.spawn(function()
         task.wait(1)
@@ -1900,19 +2193,19 @@ if AutoEquipBest then
     end)
 end
 
+-- AUTO BRUSH ON START IF CONFIG ENABLED
 if AutoBreak then
     task.spawn(function()
         task.wait(0.5)
 
         if Running and AutoBreak then
-            equipBrush()
             enableAutoBrush()
         end
     end)
 end
 
 --========================================================
--- QUEUE TELEPORT
+-- QUEUE TELEPORT - PRESERVED
 --========================================================
 
 local AUTO_EXECUTE_URL =
