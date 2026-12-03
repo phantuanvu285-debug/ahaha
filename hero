@@ -1,8 +1,8 @@
 --========================================================
--- ALEXANDRIA GEODE FARM - FIX 8
+-- ALEXANDRIA GEODE FARM - FIX 7
 -- AUTO COLLECT PRIORITY
 -- AUTO BREAK PAUSES WHEN PET IS FOUND
--- AUTO SWING: SIMULATED TOUCH ON HUD BUTTON
+-- AUTO SWING: USE REAL GAME BUTTON, ACTIVATE ONCE
 -- FIXED HOME POSITION
 -- RARITY FILTER + MINIMUM INCOME /s
 --========================================================
@@ -737,12 +737,16 @@ local function equipPickaxe()
 end
 
 --========================================================
--- AUTO SWING - FIX 8
--- TOUCH HUD BUTTON DIRECTLY
+-- AUTO SWING - FIX 7
+-- ĐÚNG PATH: PlayerGui.HUD.AutoSwing
+-- ĐÚNG TEXT: Main.TextLabel
+-- OFF -> ACTIVATE 1 LẦN -> CHỜ ON
+-- KHÔNG AUTO CLICK
 --========================================================
 
-local LastSwingClick = 0
-local SwingClickBusy = false
+local AutoSwingButton = nil
+local AutoSwingLabel = nil
+local SwingActivationBusy = false
 
 local function getAutoSwingObjects()
     local hud = PlayerGui:FindFirstChild("HUD")
@@ -751,31 +755,35 @@ local function getAutoSwingObjects()
     end
 
     local btn = hud:FindFirstChild("AutoSwing")
+
     if not btn or not btn:IsA("GuiButton") then
         return nil,nil
     end
 
-    local stateLabel = btn:FindFirstChildWhichIsA("TextLabel",true)
+    local main = btn:FindFirstChild("Main")
+    local text = main and main:FindFirstChildWhichIsA("TextLabel")
 
-    return btn,stateLabel
+    return btn,text
 end
 
 local function getAutoSwingState()
-    local btn,stateLabel = getAutoSwingObjects()
+    local btn,text = getAutoSwingObjects()
 
-    if not btn or not stateLabel then
+    AutoSwingButton = btn
+    AutoSwingLabel = text
+
+    if not btn or not text then
         return nil
     end
 
-    local text = tostring(stateLabel.Text):lower()
-        :gsub("%s+","")
+    local state = text.Text:upper()
 
-    if text:find("autoswing:on",1,true) then
-        return true
+    if state:find("OFF",1,true) then
+        return false
     end
 
-    if text:find("autoswing:off",1,true) then
-        return false
+    if state:find("ON",1,true) then
+        return true
     end
 
     return nil
@@ -785,52 +793,8 @@ local function isAutoSwingOn()
     return getAutoSwingState() == true
 end
 
-local function sendSwingTouch()
-    local btn = getAutoSwingObjects()
-
-    if not btn or not btn.Visible then
-        return false
-    end
-
-    local pos = btn.AbsolutePosition
-    local size = btn.AbsoluteSize
-
-    local x = math.floor(pos.X + size.X/2)
-    local y = math.floor(pos.Y + size.Y/2)
-
-    -- Thử mô phỏng chạm màn hình trước
-    local touchWorked = pcall(function()
-        VIM:SendTouchEvent(0,0,x,y)
-        task.wait(0.12)
-        VIM:SendTouchEvent(0,1,x,y)
-    end)
-
-    task.wait(0.15)
-
-    if getAutoSwingState() == true then
-        return true
-    end
-
-    -- Nếu Touch API không hoạt động, thử click chuột
-    local mouseWorked = pcall(function()
-        VIM:SendMouseButtonEvent(x,y,0,true,game,0)
-        task.wait(0.12)
-        VIM:SendMouseButtonEvent(x,y,0,false,game,0)
-    end)
-
-    task.wait(0.15)
-
-    return getAutoSwingState() == true
-end
-
 local function enableAutoSwing()
-    if SwingClickBusy then
-        return false
-    end
-
-    local btn,stateLabel = getAutoSwingObjects()
-
-    if not btn or not stateLabel then
+    if SwingActivationBusy then
         return false
     end
 
@@ -844,22 +808,33 @@ local function enableAutoSwing()
         return false
     end
 
-    if os.clock()-LastSwingClick < 1 then
+    local btn = AutoSwingButton
+
+    if not btn or not btn.Visible or not btn.Active then
         return false
     end
 
-    SwingClickBusy = true
-    LastSwingClick = os.clock()
+    SwingActivationBusy = true
 
-    local ok,result = pcall(sendSwingTouch)
+    local activated = pcall(function()
+        btn:Activate()
+    end)
 
-    SwingClickBusy = false
+    if activated then
+        local start = os.clock()
 
-    if ok and result and getAutoSwingState() == true then
-        return true
+        repeat
+            task.wait(0.1)
+
+            if getAutoSwingState() == true then
+                SwingActivationBusy = false
+                return true
+            end
+        until os.clock()-start >= 2
     end
 
-    return false
+    SwingActivationBusy = false
+    return isAutoSwingOn()
 end
 
 --========================================================
@@ -931,6 +906,7 @@ local function breakGeode(geode)
 
         task.wait(0.3)
 
+        -- Đảm bảo Auto Swing đã ON trước khi tiếp tục đập
         if not isAutoSwingOn() then
             enableAutoSwing()
         end
@@ -949,6 +925,7 @@ local function breakGeode(geode)
                 equipPickaxe()
             end
 
+            -- Chỉ kiểm tra trạng thái; nếu OFF thì bật một lần
             if not isAutoSwingOn() then
                 enableAutoSwing()
             end
@@ -1237,18 +1214,11 @@ BreakButton.MouseButton1Click:Connect(function()
     if AutoBreak then
         setStatus("Starting - Enabling Auto Swing")
 
+        -- Bật Auto Swing ngay khi bật Auto Break
         task.spawn(function()
-            for i = 1,5 do
-                if not Running or not AutoBreak then
-                    break
-                end
-
-                if enableAutoSwing() then
-                    setStatus("Auto Swing ON - Starting Auto Break")
-                    break
-                end
-
-                task.wait(0.4)
+            task.wait(0.1)
+            if Running and AutoBreak and not isAutoSwingOn() then
+                enableAutoSwing()
             end
         end)
     else
@@ -1294,10 +1264,6 @@ LoadButton.MouseButton1Click:Connect(function()
 
     RateBox.Text = tostring(MinimumRate)
     ConfigInfo.Text = "Config loaded!"
-
-    if AutoBreak then
-        task.spawn(enableAutoSwing)
-    end
 end)
 
 --========================================================
@@ -1381,11 +1347,12 @@ local function mainLoop(generation)
                 equipPickaxe()
             end
 
+            -- Chỉ bật khi OFF, không click liên tục
             if not isAutoSwingOn() then
                 local enabled = enableAutoSwing()
 
                 if not enabled then
-                    setStatus("Auto Swing OFF - Retrying Touch")
+                    setStatus("Auto Swing is still OFF")
                 end
             end
 
@@ -1534,12 +1501,12 @@ refreshRarityButtons()
 
 RateBox.Text = tostring(MinimumRate)
 
-print("========== ALEXANDRIA GEODE FARM FIX 8 ==========")
+print("========== ALEXANDRIA GEODE FARM FIX 7 ==========")
 print("Geode Folder:",getGeodeFolder())
 print("Pet Folder:",getAreaAnimals())
-print("Pet Prompt: HumanoidRootPart.StealPrompt")
-print("Auto Swing Path: PlayerGui.HUD.AutoSwing")
-print("Auto Swing: simulated touch then mouse fallback")
+print("Auto Swing Button: PlayerGui.HUD.AutoSwing")
+print("Auto Swing State: Main.TextLabel")
+print("Auto Swing: Activate once only when OFF")
 print("Auto Collect: Priority scan enabled")
 print("Auto Break: Pauses when eligible pet is found")
 print("HOME:",HOME_CFRAME)
