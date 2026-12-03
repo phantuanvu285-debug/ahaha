@@ -1,8 +1,8 @@
 --========================================================
--- ALEXANDRIA GEODE FARM - FIX 7
+-- ALEXANDRIA GEODE FARM - FIX 8
 -- AUTO COLLECT PRIORITY
 -- AUTO BREAK PAUSES WHEN PET IS FOUND
--- AUTO SWING: FIXED USING REAL HUD TEXTLABEL
+-- AUTO SWING: SIMULATED TOUCH ON HUD BUTTON
 -- FIXED HOME POSITION
 -- RARITY FILTER + MINIMUM INCOME /s
 --========================================================
@@ -737,12 +737,12 @@ local function equipPickaxe()
 end
 
 --========================================================
--- AUTO SWING - FIX 7
--- REAL PATH: PlayerGui.HUD.AutoSwing
--- REAL LABEL: Auto Swing : OFF / Auto Swing : ON
+-- AUTO SWING - FIX 8
+-- TOUCH HUD BUTTON DIRECTLY
 --========================================================
 
 local LastSwingClick = 0
+local SwingClickBusy = false
 
 local function getAutoSwingObjects()
     local hud = PlayerGui:FindFirstChild("HUD")
@@ -785,7 +785,49 @@ local function isAutoSwingOn()
     return getAutoSwingState() == true
 end
 
+local function sendSwingTouch()
+    local btn = getAutoSwingObjects()
+
+    if not btn or not btn.Visible then
+        return false
+    end
+
+    local pos = btn.AbsolutePosition
+    local size = btn.AbsoluteSize
+
+    local x = math.floor(pos.X + size.X/2)
+    local y = math.floor(pos.Y + size.Y/2)
+
+    -- Thử mô phỏng chạm màn hình trước
+    local touchWorked = pcall(function()
+        VIM:SendTouchEvent(0,0,x,y)
+        task.wait(0.12)
+        VIM:SendTouchEvent(0,1,x,y)
+    end)
+
+    task.wait(0.15)
+
+    if getAutoSwingState() == true then
+        return true
+    end
+
+    -- Nếu Touch API không hoạt động, thử click chuột
+    local mouseWorked = pcall(function()
+        VIM:SendMouseButtonEvent(x,y,0,true,game,0)
+        task.wait(0.12)
+        VIM:SendMouseButtonEvent(x,y,0,false,game,0)
+    end)
+
+    task.wait(0.15)
+
+    return getAutoSwingState() == true
+end
+
 local function enableAutoSwing()
+    if SwingClickBusy then
+        return false
+    end
+
     local btn,stateLabel = getAutoSwingObjects()
 
     if not btn or not stateLabel then
@@ -806,21 +848,16 @@ local function enableAutoSwing()
         return false
     end
 
+    SwingClickBusy = true
     LastSwingClick = os.clock()
 
-    pcall(function()
-        btn:Activate()
-    end)
+    local ok,result = pcall(sendSwingTouch)
 
-    local start = os.clock()
+    SwingClickBusy = false
 
-    repeat
-        task.wait(0.1)
-
-        if getAutoSwingState() == true then
-            return true
-        end
-    until os.clock()-start >= 1.5
+    if ok and result and getAutoSwingState() == true then
+        return true
+    end
 
     return false
 end
@@ -894,7 +931,6 @@ local function breakGeode(geode)
 
         task.wait(0.3)
 
-        -- Bật Auto Swing trước khi bắt đầu đập
         if not isAutoSwingOn() then
             enableAutoSwing()
         end
@@ -913,7 +949,6 @@ local function breakGeode(geode)
                 equipPickaxe()
             end
 
-            -- Kiểm tra trạng thái Auto Swing thực tế
             if not isAutoSwingOn() then
                 enableAutoSwing()
             end
@@ -1202,7 +1237,6 @@ BreakButton.MouseButton1Click:Connect(function()
     if AutoBreak then
         setStatus("Starting - Enabling Auto Swing")
 
-        -- Bật Auto Swing ngay khi bật Auto Break
         task.spawn(function()
             for i = 1,5 do
                 if not Running or not AutoBreak then
@@ -1214,7 +1248,7 @@ BreakButton.MouseButton1Click:Connect(function()
                     break
                 end
 
-                task.wait(0.3)
+                task.wait(0.4)
             end
         end)
     else
@@ -1347,12 +1381,11 @@ local function mainLoop(generation)
                 equipPickaxe()
             end
 
-            -- Luôn đảm bảo Auto Swing đang ON
             if not isAutoSwingOn() then
                 local enabled = enableAutoSwing()
 
                 if not enabled then
-                    setStatus("Auto Swing is OFF - Retrying")
+                    setStatus("Auto Swing OFF - Retrying Touch")
                 end
             end
 
@@ -1501,12 +1534,12 @@ refreshRarityButtons()
 
 RateBox.Text = tostring(MinimumRate)
 
-print("========== ALEXANDRIA GEODE FARM FIX 7 ==========")
+print("========== ALEXANDRIA GEODE FARM FIX 8 ==========")
 print("Geode Folder:",getGeodeFolder())
 print("Pet Folder:",getAreaAnimals())
 print("Pet Prompt: HumanoidRootPart.StealPrompt")
 print("Auto Swing Path: PlayerGui.HUD.AutoSwing")
-print("Auto Swing State: TextLabel Auto Swing : ON/OFF")
+print("Auto Swing: simulated touch then mouse fallback")
 print("Auto Collect: Priority scan enabled")
 print("Auto Break: Pauses when eligible pet is found")
 print("HOME:",HOME_CFRAME)
