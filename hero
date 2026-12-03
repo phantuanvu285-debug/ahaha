@@ -1,8 +1,8 @@
 --========================================================
--- ALEXANDRIA GEODE FARM - FIX 7
+-- ALEXANDRIA GEODE FARM - FIX 8 FULL
 -- AUTO COLLECT PRIORITY
 -- AUTO BREAK PAUSES WHEN PET IS FOUND
--- AUTO SWING: USE REAL GAME BUTTON, ACTIVATE ONCE
+-- AUTO SWING: REAL GAME TOGGLE FUNCTION
 -- FIXED HOME POSITION
 -- RARITY FILTER + MINIMUM INCOME /s
 --========================================================
@@ -737,11 +737,10 @@ local function equipPickaxe()
 end
 
 --========================================================
--- AUTO SWING - FIX 7
--- ĐÚNG PATH: PlayerGui.HUD.AutoSwing
--- ĐÚNG TEXT: Main.TextLabel
--- OFF -> ACTIVATE 1 LẦN -> CHỜ ON
--- KHÔNG AUTO CLICK
+-- AUTO SWING - FIX 8
+-- REAL GAME TOGGLE FUNCTION
+-- OFF -> CALL TOGGLE ONCE -> VERIFY ON
+-- NO AUTO CLICKER
 --========================================================
 
 local AutoSwingButton = nil
@@ -761,7 +760,7 @@ local function getAutoSwingObjects()
     end
 
     local main = btn:FindFirstChild("Main")
-    local text = main and main:FindFirstChildWhichIsA("TextLabel")
+    local text = main and main:FindFirstChild("TextLabel")
 
     return btn,text
 end
@@ -793,6 +792,46 @@ local function isAutoSwingOn()
     return getAutoSwingState() == true
 end
 
+local function getGameAutoSwingToggle()
+    if type(getconnections) ~= "function"
+        or type(getupvalues) ~= "function" then
+        return nil
+    end
+
+    local btn = getAutoSwingObjects()
+
+    if not btn then
+        return nil
+    end
+
+    local ok,connections = pcall(function()
+        return getconnections(btn.Activated)
+    end)
+
+    if not ok or not connections then
+        return nil
+    end
+
+    for _,connection in ipairs(connections) do
+        local fn = connection.Function
+
+        if fn and connection.Enabled then
+            local success,upvalues = pcall(getupvalues,fn)
+
+            if success and type(upvalues) == "table" then
+                for _,value in pairs(upvalues) do
+                    if type(value) == "table"
+                        and type(value.Toggle) == "function" then
+                        return value.Toggle
+                    end
+                end
+            end
+        end
+    end
+
+    return nil
+end
+
 local function enableAutoSwing()
     if SwingActivationBusy then
         return false
@@ -808,32 +847,39 @@ local function enableAutoSwing()
         return false
     end
 
-    local btn = AutoSwingButton
+    local toggle = getGameAutoSwingToggle()
 
-    if not btn or not btn.Visible or not btn.Active then
+    if not toggle then
+        warn("[AUTO SWING] Cannot find game Toggle function")
         return false
     end
 
     SwingActivationBusy = true
 
-    local activated = pcall(function()
-        btn:Activate()
-    end)
+    local ok,err = pcall(toggle)
 
-    if activated then
-        local start = os.clock()
-
-        repeat
-            task.wait(0.1)
-
-            if getAutoSwingState() == true then
-                SwingActivationBusy = false
-                return true
-            end
-        until os.clock()-start >= 2
+    if not ok then
+        warn("[AUTO SWING] Toggle error:",err)
+        SwingActivationBusy = false
+        return false
     end
 
+    local start = os.clock()
+
+    repeat
+        task.wait(0.1)
+
+        if getAutoSwingState() == true then
+            SwingActivationBusy = false
+            print("[AUTO SWING] Successfully enabled")
+            return true
+        end
+    until os.clock()-start >= 2
+
     SwingActivationBusy = false
+
+    warn("[AUTO SWING] Toggle called but state is still OFF")
+
     return isAutoSwingOn()
 end
 
@@ -906,7 +952,7 @@ local function breakGeode(geode)
 
         task.wait(0.3)
 
-        -- Đảm bảo Auto Swing đã ON trước khi tiếp tục đập
+        -- Ensure Auto Swing is ON before breaking
         if not isAutoSwingOn() then
             enableAutoSwing()
         end
@@ -925,7 +971,7 @@ local function breakGeode(geode)
                 equipPickaxe()
             end
 
-            -- Chỉ kiểm tra trạng thái; nếu OFF thì bật một lần
+            -- Only enable when OFF
             if not isAutoSwingOn() then
                 enableAutoSwing()
             end
@@ -1214,9 +1260,9 @@ BreakButton.MouseButton1Click:Connect(function()
     if AutoBreak then
         setStatus("Starting - Enabling Auto Swing")
 
-        -- Bật Auto Swing ngay khi bật Auto Break
         task.spawn(function()
             task.wait(0.1)
+
             if Running and AutoBreak and not isAutoSwingOn() then
                 enableAutoSwing()
             end
@@ -1347,7 +1393,7 @@ local function mainLoop(generation)
                 equipPickaxe()
             end
 
-            -- Chỉ bật khi OFF, không click liên tục
+            -- Enable Auto Swing only when it is OFF
             if not isAutoSwingOn() then
                 local enabled = enableAutoSwing()
 
@@ -1501,12 +1547,11 @@ refreshRarityButtons()
 
 RateBox.Text = tostring(MinimumRate)
 
-print("========== ALEXANDRIA GEODE FARM FIX 7 ==========")
+print("========== ALEXANDRIA GEODE FARM FIX 8 ==========")
 print("Geode Folder:",getGeodeFolder())
 print("Pet Folder:",getAreaAnimals())
-print("Auto Swing Button: PlayerGui.HUD.AutoSwing")
-print("Auto Swing State: Main.TextLabel")
-print("Auto Swing: Activate once only when OFF")
+print("Auto Swing: REAL GAME TOGGLE FUNCTION")
+print("Auto Swing: Only called when OFF")
 print("Auto Collect: Priority scan enabled")
 print("Auto Break: Pauses when eligible pet is found")
 print("HOME:",HOME_CFRAME)
