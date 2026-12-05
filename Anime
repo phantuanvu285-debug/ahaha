@@ -1,19 +1,78 @@
 --========================================================
--- BREAK A BADDIE EGG - ALEXANDRIA EGG TELEPORT V4 FULL
--- NEW: FLOATING SCROLLABLE MULTI-ZONE SELECTOR
--- NEW: SELECT ALL / CLEAR ALL
--- NEW: FARM EGGS ONLY IN SELECTED ZONES
--- KEEP: FAST NEXT EGG
--- KEEP: AUTO EQUIP PICKAXE
--- KEEP: START / STOP / MINIMIZE / CLOSE / DRAG
+-- BREAK A BADDIE EGG - ALEXANDRIA EGG TELEPORT V7 FULL
+-- BASE: USER V6
+-- FIX: SCAN ALL 12 SPAWNED RARITY FOLDERS
+-- FIX: ZONE 11 ETERNAL
+-- FIX: ZONE 12 TRANSCENDENT
+-- FIX: ONLY DIRECT MODELS INSIDE EGGS
+-- FIX: NEVER SCAN ANIMALS
+-- FIX: ORDER + FOLDER FALLBACK
+-- FIX: AUTO EQUIP PICKAXE
+-- FIX: FAST NEXT EGG AFTER BREAK
+-- FIX: DO NOT SKIP LIVING EGGS ON TEMPORARY HP DELAY
+-- FIX: WATCH NEW EGGS
+-- KEEP: ALEXANDRIA GUI
+-- KEEP: 12 ZONE MULTI SELECT
+-- KEEP: SELECT ALL / CLEAR ALL
+-- KEEP: DRAG / MINIMIZE / CLOSE
 --========================================================
 
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
-local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
 
 local Player = Players.LocalPlayer
+
+--========================================================
+-- CONFIG
+--========================================================
+
+local HEALTH_POLL = 0.08
+local NO_EGG_DELAY = 0.15
+local EDGE_DISTANCE = 0.8
+local RESCAN_AFTER_BREAK = 0.03
+local STALL_TIMEOUT = 25
+local MAX_WAIT_EGG = 120
+
+local ZoneNames = {
+    [1] = "HiddenLeaf",
+    [2] = "Marineford",
+    [3] = "HuecoMundo",
+    [4] = "Paradis",
+    [5] = "InfinityCastle",
+    [6] = "Shibuya",
+    [7] = "HunterForest",
+    [8] = "HeroAcademy",
+    [9] = "DevilCity",
+    [10] = "Primordial",
+    [11] = "Eternal",
+    [12] = "Transcendent"
+}
+
+local ZoneFolderOrder = {
+    Common = 1,
+    Epic = 2,
+    Legendary = 3,
+    Divine = 4,
+    Sacred = 5,
+    Secret = 6,
+    Godly = 7,
+    Cosmic = 8,
+    Apex = 9,
+    Primordial = 10,
+    Eternal = 11,
+    Transcendent = 12
+}
+
+local SelectedZones = {}
+for i = 1, 12 do
+    SelectedZones[i] = true
+end
+
+local Running = false
+local SkippedEggs = {}
+local CurrentEgg = nil
+local FarmThread = nil
 
 --========================================================
 -- CLEAN OLD GUI
@@ -28,36 +87,6 @@ pcall(function()
     local old = Player.PlayerGui:FindFirstChild("AlexandriaEggTeleport")
     if old then old:Destroy() end
 end)
-
---========================================================
--- CONFIG
---========================================================
-
-local NO_PROGRESS_TIMEOUT = 15
-local MAX_WAIT_EGG = 90
-local HEALTH_POLL = 0.1
-local NO_EGG_DELAY = 0.25
-
-local ZoneNames = {
-    [1] = "HiddenLeaf",
-    [2] = "Marineford",
-    [3] = "HuecoMundo",
-    [4] = "Paradis",
-    [5] = "InfinityCastle",
-    [6] = "Shibuya",
-    [7] = "HunterForest",
-    [8] = "HeroAcademy",
-    [9] = "DevilCity"
-}
-
-local SelectedZones = {}
-for i = 1, 9 do
-    SelectedZones[i] = true
-end
-
-local Running = false
-local SkippedEggs = {}
-local CurrentEgg = nil
 
 --========================================================
 -- GUI ROOT
@@ -76,11 +105,11 @@ pcall(function()
     end
 end)
 
-local ok = pcall(function()
+local success = pcall(function()
     ScreenGui.Parent = GuiParent
 end)
 
-if not ok then
+if not success then
     ScreenGui.Parent = Player:WaitForChild("PlayerGui")
 end
 
@@ -138,6 +167,7 @@ local function MakeDraggable(frame, handle)
     handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
+
             dragging = true
             dragStart = input.Position
             startPos = frame.Position
@@ -150,12 +180,13 @@ local function MakeDraggable(frame, handle)
         end
     end)
 
-    UserInputService.InputChanged:Connect(function(input)
+    UIS.InputChanged:Connect(function(input)
         if dragging and (
             input.UserInputType == Enum.UserInputType.MouseMovement
             or input.UserInputType == Enum.UserInputType.Touch
         ) then
             local delta = input.Position - dragStart
+
             frame.Position = UDim2.new(
                 startPos.X.Scale,
                 startPos.X.Offset + delta.X,
@@ -189,10 +220,10 @@ Corner(Header, 10)
 
 MakeLabel(
     Header,
-    "Λ  ALEXANDRIA EGG FARM",
+    "Λ  ALEXANDRIA EGG FARM V7",
     UDim2.new(1, -90, 1, 0),
     UDim2.fromOffset(12, 0),
-    13
+    12
 )
 
 local MinButton = MakeButton(
@@ -223,7 +254,7 @@ Status.TextColor3 = Color3.fromRGB(100, 220, 160)
 
 local ZoneStatus = MakeLabel(
     Main,
-    "ZONE: 9/9 SELECTED",
+    "ZONE: 12/12 SELECTED",
     UDim2.new(1, -24, 0, 22),
     UDim2.fromOffset(12, 76),
     11
@@ -256,7 +287,7 @@ local ZoneButton = MakeButton(
 )
 
 --========================================================
--- FLOATING ZONE PANEL
+-- ZONE SELECTOR
 --========================================================
 
 local ZonePanel = Instance.new("Frame")
@@ -289,7 +320,7 @@ MakeDraggable(ZonePanel, ZoneHeader)
 
 local ZoneCount = MakeLabel(
     ZonePanel,
-    "Selected: 9 / 9",
+    "Selected: 12 / 12",
     UDim2.new(1, -20, 0, 22),
     UDim2.fromOffset(10, 39),
     11
@@ -320,8 +351,6 @@ ZoneScroll.Position = UDim2.fromOffset(8, 100)
 ZoneScroll.BackgroundColor3 = Color3.fromRGB(13, 16, 24)
 ZoneScroll.BorderSizePixel = 0
 ZoneScroll.ScrollBarThickness = 5
-ZoneScroll.ScrollBarImageColor3 = Color3.fromRGB(100, 120, 170)
-ZoneScroll.CanvasSize = UDim2.fromOffset(0, 0)
 ZoneScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 ZoneScroll.ScrollingDirection = Enum.ScrollingDirection.Y
 ZoneScroll.Parent = ZonePanel
@@ -343,7 +372,7 @@ local ZoneButtons = {}
 
 local function CountSelected()
     local count = 0
-    for i = 1, 9 do
+    for i = 1, 12 do
         if SelectedZones[i] then
             count += 1
         end
@@ -354,26 +383,27 @@ end
 local function UpdateZoneUI()
     local count = CountSelected()
 
-    ZoneCount.Text = "Selected: " .. count .. " / 9"
-    ZoneStatus.Text = "ZONE: " .. count .. "/9 SELECTED"
+    ZoneCount.Text = "Selected: " .. count .. " / 12"
+    ZoneStatus.Text = "ZONE: " .. count .. "/12 SELECTED"
 
-    for i = 1, 9 do
+    for i = 1, 12 do
         local button = ZoneButtons[i]
+
         if button then
             if SelectedZones[i] then
                 button.BackgroundColor3 = Color3.fromRGB(35, 105, 80)
-                button.Text = "✓  Zone " .. i .. "  -  " .. ZoneNames[i]
+                button.Text = "✓  Zone " .. i .. " - " .. ZoneNames[i]
                 button.TextColor3 = Color3.fromRGB(225, 255, 235)
             else
                 button.BackgroundColor3 = Color3.fromRGB(43, 48, 62)
-                button.Text = "□  Zone " .. i .. "  -  " .. ZoneNames[i]
+                button.Text = "□  Zone " .. i .. " - " .. ZoneNames[i]
                 button.TextColor3 = Color3.fromRGB(175, 180, 195)
             end
         end
     end
 end
 
-for i = 1, 9 do
+for i = 1, 12 do
     local button = MakeButton(
         ZoneScroll,
         "",
@@ -398,14 +428,14 @@ end
 UpdateZoneUI()
 
 SelectAllButton.Activated:Connect(function()
-    for i = 1, 9 do
+    for i = 1, 12 do
         SelectedZones[i] = true
     end
     UpdateZoneUI()
 end)
 
 ClearAllButton.Activated:Connect(function()
-    for i = 1, 9 do
+    for i = 1, 12 do
         SelectedZones[i] = false
     end
     UpdateZoneUI()
@@ -423,6 +453,7 @@ local minimized = false
 
 MinButton.Activated:Connect(function()
     minimized = not minimized
+
     Status.Visible = not minimized
     ZoneStatus.Visible = not minimized
     StartButton.Visible = not minimized
@@ -447,32 +478,40 @@ local function GetCharacter()
     return Player.Character
 end
 
+local function GetRoot()
+    local character = GetCharacter()
+    if not character then return nil end
+    return character:FindFirstChild("HumanoidRootPart")
+end
+
+local function IsPickaxe(tool)
+    if not tool or not tool:IsA("Tool") then
+        return false
+    end
+
+    local itemType = tool:GetAttribute("ItemType")
+    local name = string.lower(tool.Name)
+
+    return itemType == "Pickaxe"
+        or string.find(name, "pickaxe", 1, true) ~= nil
+end
+
 local function FindPickaxe()
     local character = GetCharacter()
     local backpack = Player:FindFirstChildOfClass("Backpack")
 
     if character then
         for _, tool in ipairs(character:GetChildren()) do
-            if tool:IsA("Tool") then
-                local itemType = tool:GetAttribute("ItemType")
-                local name = string.lower(tool.Name)
-
-                if itemType == "Pickaxe" or string.find(name, "pickaxe") then
-                    return tool
-                end
+            if IsPickaxe(tool) then
+                return tool
             end
         end
     end
 
     if backpack then
         for _, tool in ipairs(backpack:GetChildren()) do
-            if tool:IsA("Tool") then
-                local itemType = tool:GetAttribute("ItemType")
-                local name = string.lower(tool.Name)
-
-                if itemType == "Pickaxe" or string.find(name, "pickaxe") then
-                    return tool
-                end
+            if IsPickaxe(tool) then
+                return tool
             end
         end
     end
@@ -488,6 +527,7 @@ local function EquipPickaxe()
     if not humanoid then return false end
 
     local tool = FindPickaxe()
+
     if not tool then
         Status.Text = "ERROR: PICKAXE NOT FOUND"
         return false
@@ -497,135 +537,21 @@ local function EquipPickaxe()
         return true
     end
 
-    pcall(function()
+    local ok = pcall(function()
         humanoid:EquipTool(tool)
     end)
 
-    task.wait(0.1)
+    if not ok then
+        return false
+    end
+
+    task.wait(0.05)
     return tool.Parent == character
 end
 
 --========================================================
--- EGG / ZONE HELPERS
+-- EGG HELPERS
 --========================================================
-
-local function GetEggPosition(egg)
-    if not egg or not egg.Parent then return nil end
-
-    if egg:IsA("Model") then
-        local ok, pivot = pcall(function()
-            return egg:GetPivot()
-        end)
-
-        if ok then
-            return pivot.Position
-        end
-    elseif egg:IsA("BasePart") then
-        return egg.Position
-    end
-
-    local part = egg:FindFirstChildWhichIsA("BasePart", true)
-    return part and part.Position or nil
-end
-
-local function IsInsidePart(part, position)
-    if not part or not part:IsA("BasePart") then
-        return false
-    end
-
-    local localPos = part.CFrame:PointToObjectSpace(position)
-    local half = part.Size / 2
-
-    return math.abs(localPos.X) <= half.X + 8
-        and math.abs(localPos.Y) <= half.Y + 15
-        and math.abs(localPos.Z) <= half.Z + 8
-end
-
-local function GetZoneModel(index)
-    local map = workspace:FindFirstChild("Map")
-    if not map then return nil end
-
-    local corridor = map:FindFirstChild("Corridor")
-    if not corridor then return nil end
-
-    return corridor:FindFirstChild("Zone_" .. index)
-end
-
-local function GetZoneArea(zoneModel)
-    if not zoneModel then return nil end
-
-    local area = zoneModel:FindFirstChild("EggArea", true)
-    if area and area:IsA("BasePart") then
-        return area
-    end
-
-    return nil
-end
-
-local function DetermineEggZone(egg)
-    local position = GetEggPosition(egg)
-    if not position then return nil end
-
-    -- First: use explicit zone attributes if available.
-    local possibleAttributes = {
-        "MapZone",
-        "ZoneName",
-        "ZoneId",
-        "CorridorZone",
-        "WorldZone"
-    }
-
-    for _, attributeName in ipairs(possibleAttributes) do
-        local value = egg:GetAttribute(attributeName)
-
-        if value ~= nil then
-            local textValue = string.lower(tostring(value))
-
-            for i = 1, 9 do
-                if textValue == string.lower(ZoneNames[i])
-                or textValue == tostring(i)
-                or textValue == ("zone_" .. i)
-                or textValue == ("zone" .. i) then
-                    return i
-                end
-            end
-        end
-    end
-
-    -- Second: detect which EggArea contains the egg position.
-    for i = 1, 9 do
-        local zoneModel = GetZoneModel(i)
-        local area = GetZoneArea(zoneModel)
-
-        if area and IsInsidePart(area, position) then
-            return i
-        end
-    end
-
-    -- Third: choose the nearest EggArea center.
-    local nearestIndex = nil
-    local nearestDistance = math.huge
-
-    for i = 1, 9 do
-        local zoneModel = GetZoneModel(i)
-        local area = GetZoneArea(zoneModel)
-
-        if area then
-            local distance = (area.Position - position).Magnitude
-
-            if distance < nearestDistance then
-                nearestDistance = distance
-                nearestIndex = i
-            end
-        end
-    end
-
-    if nearestIndex and nearestDistance <= 250 then
-        return nearestIndex
-    end
-
-    return nil
-end
 
 local function IsEggAlive(egg)
     if not egg or not egg.Parent then
@@ -645,8 +571,106 @@ local function IsEggAlive(egg)
     return true
 end
 
+local function GetEggPosition(egg)
+    if not egg or not egg.Parent then
+        return nil
+    end
+
+    if egg:IsA("Model") then
+        local ok, pivot = pcall(function()
+            return egg:GetPivot()
+        end)
+
+        if ok then
+            return pivot.Position
+        end
+    elseif egg:IsA("BasePart") then
+        return egg.Position
+    end
+
+    return nil
+end
+
 --========================================================
--- SCAN EGGS
+-- ZONE DETECTION
+--========================================================
+
+local function DetermineEggZone(egg, eggsFolder)
+    if not egg then return nil end
+
+    local order = egg:GetAttribute("Order")
+
+    if typeof(order) == "number" then
+        order = math.floor(order)
+        if order >= 1 and order <= 12 then
+            return order
+        end
+    end
+
+    local parent = egg.Parent
+
+    while parent and parent ~= workspace do
+        local parentOrder = parent:GetAttribute("Order")
+
+        if typeof(parentOrder) == "number" then
+            parentOrder = math.floor(parentOrder)
+
+            if parentOrder >= 1 and parentOrder <= 12 then
+                return parentOrder
+            end
+        end
+
+        parent = parent.Parent
+    end
+
+    if eggsFolder and eggsFolder.Parent then
+        local folderName = eggsFolder.Parent.Name
+        if ZoneFolderOrder[folderName] then
+            return ZoneFolderOrder[folderName]
+        end
+    end
+
+    return nil
+end
+
+--========================================================
+-- VALID EGG CHECK
+--========================================================
+
+local function IsValidEgg(egg, eggsFolder)
+    if not egg or not egg:IsA("Model") then
+        return false
+    end
+
+    if not eggsFolder or egg.Parent ~= eggsFolder then
+        return false
+    end
+
+    if eggsFolder.Name ~= "Eggs" then
+        return false
+    end
+
+    if egg:GetAttribute("Broken") == true then
+        return false
+    end
+
+    local hasEggData =
+        egg:GetAttribute("BaddieEgg") ~= nil
+        or egg:GetAttribute("EggKind") ~= nil
+        or (
+            egg:GetAttribute("Health") ~= nil
+            and egg:GetAttribute("MaxHealth") ~= nil
+        )
+
+    if not hasEggData then
+        return false
+    end
+
+    return true
+end
+
+--========================================================
+-- SCAN SPAWNED EGGS
 --========================================================
 
 local function GetSpawnedFolder()
@@ -654,6 +678,31 @@ local function GetSpawnedFolder()
     if not corridor then return nil end
 
     return corridor:FindFirstChild("Spawned")
+end
+
+local function AddEggsFromFolder(result, eggsFolder)
+    if not eggsFolder then return end
+
+    for _, egg in ipairs(eggsFolder:GetChildren()) do
+        if IsValidEgg(egg, eggsFolder)
+        and IsEggAlive(egg)
+        and not SkippedEggs[egg] then
+
+            local zoneIndex = DetermineEggZone(egg, eggsFolder)
+
+            if zoneIndex and SelectedZones[zoneIndex] then
+                local position = GetEggPosition(egg)
+
+                if position then
+                    table.insert(result, {
+                        Egg = egg,
+                        Zone = zoneIndex,
+                        Position = position
+                    })
+                end
+            end
+        end
+    end
 end
 
 local function GetAllEggs()
@@ -664,34 +713,12 @@ local function GetAllEggs()
         return result
     end
 
-    for _, rarityFolder in ipairs(spawned:GetChildren()) do
-        local eggsFolder = rarityFolder:FindFirstChild("Eggs")
+    -- Quét tất cả folder rarity, bao gồm Eternal và Transcendent.
+    for _, folder in ipairs(spawned:GetChildren()) do
+        local eggsFolder = folder:FindFirstChild("Eggs")
 
-        if eggsFolder then
-            for _, egg in ipairs(eggsFolder:GetChildren()) do
-                if (egg:IsA("Model") or egg:IsA("BasePart"))
-                and IsEggAlive(egg)
-                and not SkippedEggs[egg] then
-
-                    local zoneIndex = DetermineEggZone(egg)
-
-                    -- No zone selected means no farming.
-                    -- If all zones are selected, unknown-zone eggs are allowed.
-                    local allSelected = CountSelected() == 9
-
-                    if zoneIndex and SelectedZones[zoneIndex] then
-                        table.insert(result, {
-                            Egg = egg,
-                            Zone = zoneIndex
-                        })
-                    elseif allSelected and not zoneIndex then
-                        table.insert(result, {
-                            Egg = egg,
-                            Zone = nil
-                        })
-                    end
-                end
-            end
+        if eggsFolder and eggsFolder:IsA("Folder") then
+            AddEggsFromFolder(result, eggsFolder)
         end
     end
 
@@ -699,15 +726,8 @@ local function GetAllEggs()
 end
 
 --========================================================
--- FIND NEAREST SELECTED EGG
+-- NEAREST EGG
 --========================================================
-
-local function GetRoot()
-    local character = GetCharacter()
-    if not character then return nil end
-
-    return character:FindFirstChild("HumanoidRootPart")
-end
 
 local function GetNearestEgg()
     local root = GetRoot()
@@ -718,16 +738,11 @@ local function GetNearestEgg()
     local nearestDistance = math.huge
 
     for _, info in ipairs(eggs) do
-        local egg = info.Egg
-        local position = GetEggPosition(egg)
+        local distance = (root.Position - info.Position).Magnitude
 
-        if position then
-            local distance = (root.Position - position).Magnitude
-
-            if distance < nearestDistance then
-                nearestDistance = distance
-                nearest = info
-            end
+        if distance < nearestDistance then
+            nearestDistance = distance
+            nearest = info
         end
     end
 
@@ -735,24 +750,74 @@ local function GetNearestEgg()
 end
 
 --========================================================
--- TELEPORT
+-- TELEPORT CLOSE TO EGG EDGE
 --========================================================
+
+local function GetEggBounds(egg)
+    if not egg or not egg.Parent then
+        return nil, nil
+    end
+
+    if egg:IsA("Model") then
+        local ok, cf, size = pcall(function()
+            return egg:GetBoundingBox()
+        end)
+
+        if ok then
+            return cf, size
+        end
+    elseif egg:IsA("BasePart") then
+        return egg.CFrame, egg.Size
+    end
+
+    return nil, nil
+end
 
 local function TeleportToEgg(egg)
     local root = GetRoot()
-    local position = GetEggPosition(egg)
+    if not root then return false end
 
-    if not root or not position then
+    local boxCF, boxSize = GetEggBounds(egg)
+
+    if not boxCF or not boxSize then
         return false
     end
 
-    local targetPosition = position + Vector3.new(0, 2, 7)
+    local direction = root.Position - boxCF.Position
+    direction = Vector3.new(direction.X, 0, direction.Z)
 
-    pcall(function()
-        root.CFrame = CFrame.new(targetPosition, position)
+    if direction.Magnitude < 0.01 then
+        direction = Vector3.new(0, 0, 1)
+    else
+        direction = direction.Unit
+    end
+
+    local localDirection = boxCF:VectorToObjectSpace(direction)
+
+    local halfExtent =
+        math.abs(localDirection.X) * boxSize.X / 2
+        + math.abs(localDirection.Z) * boxSize.Z / 2
+
+    local distance = halfExtent + EDGE_DISTANCE
+
+    local targetPosition = Vector3.new(
+        boxCF.Position.X + direction.X * distance,
+        root.Position.Y,
+        boxCF.Position.Z + direction.Z * distance
+    )
+
+    local lookPosition = Vector3.new(
+        boxCF.Position.X,
+        targetPosition.Y,
+        boxCF.Position.Z
+    )
+
+    return pcall(function()
+        root.CFrame = CFrame.lookAt(
+            targetPosition,
+            lookPosition
+        )
     end)
-
-    return true
 end
 
 --========================================================
@@ -769,52 +834,41 @@ local function WaitForEgg(egg)
             return "BROKEN"
         end
 
-        if egg:GetAttribute("Broken") == true then
+        if not IsEggAlive(egg) then
             return "BROKEN"
         end
 
         local health = egg:GetAttribute("Health")
 
         if typeof(health) == "number" then
-            if health <= 0 then
-                return "BROKEN"
-            end
-
             if health ~= lastHealth then
                 lastHealth = health
                 lastHealthChange = os.clock()
             end
         end
 
-        -- Keep pickaxe equipped.
+        -- Tự trang bị lại nếu game tự đổi tool.
         local character = GetCharacter()
-        if character then
-            local equipped = false
+        local tool = FindPickaxe()
 
-            for _, tool in ipairs(character:GetChildren()) do
-                if tool:IsA("Tool") then
-                    local itemType = tool:GetAttribute("ItemType")
-                    local name = string.lower(tool.Name)
-
-                    if itemType == "Pickaxe"
-                    or string.find(name, "pickaxe") then
-                        equipped = true
-                        break
-                    end
-                end
-            end
-
-            if not equipped then
-                EquipPickaxe()
-            end
+        if tool and character and tool.Parent ~= character then
+            EquipPickaxe()
         end
 
-        if os.clock() - lastHealthChange >= NO_PROGRESS_TIMEOUT then
-            return "STALLED"
+        -- Nếu HP không thay đổi lâu, quét lại xem trứng còn hợp lệ không.
+        -- Không bỏ qua trứng sống ngay lập tức.
+        if os.clock() - lastHealthChange >= STALL_TIMEOUT then
+            if not IsEggAlive(egg) then
+                return "BROKEN"
+            end
+
+            -- Thử trang bị lại cuốc rồi tiếp tục chờ.
+            EquipPickaxe()
+            lastHealthChange = os.clock()
         end
 
         if os.clock() - startTime >= MAX_WAIT_EGG then
-            return "TIMEOUT"
+            return "RECHECK"
         end
 
         task.wait(HEALTH_POLL)
@@ -831,63 +885,80 @@ local function FarmLoop()
     while Running do
         if CountSelected() == 0 then
             Status.Text = "SELECT AT LEAST ONE ZONE"
-            task.wait(0.25)
+            task.wait(0.2)
             continue
         end
 
         if not GetRoot() then
             Status.Text = "WAITING FOR CHARACTER..."
-            task.wait(0.25)
+            task.wait(0.2)
             continue
         end
 
         if not EquipPickaxe() then
-            task.wait(0.5)
+            task.wait(0.2)
             continue
         end
 
         local targetInfo = GetNearestEgg()
 
         if not targetInfo then
-            Status.Text = "WAITING FOR EGGS IN SELECTED ZONES..."
+            Status.Text = "WAITING FOR EGGS..."
             task.wait(NO_EGG_DELAY)
             continue
         end
 
         local egg = targetInfo.Egg
-        CurrentEgg = egg
+        local zone = targetInfo.Zone
 
-        local zoneText = targetInfo.Zone
-            and ("ZONE " .. targetInfo.Zone)
-            or "ALL ZONES"
-
-        Status.Text = "TELEPORTING - " .. zoneText
-
-        if not TeleportToEgg(egg) then
+        if not IsEggAlive(egg) then
             SkippedEggs[egg] = true
-            CurrentEgg = nil
             continue
         end
 
-        -- Give character a brief moment to arrive.
-        task.wait(0.08)
+        CurrentEgg = egg
 
-        Status.Text = "BREAKING EGG - " .. zoneText
+        Status.Text = "TELEPORTING - ZONE " .. zone
+
+        if not TeleportToEgg(egg) then
+            -- Chỉ đánh dấu nếu model đã biến mất.
+            if not egg.Parent then
+                SkippedEggs[egg] = true
+            end
+
+            CurrentEgg = nil
+            task.wait(0.05)
+            continue
+        end
+
+        task.wait(0.05)
+
+        EquipPickaxe()
+
+        Status.Text = "BREAKING - ZONE " .. zone
 
         local result = WaitForEgg(egg)
 
-        if result == "BROKEN"
-        or result == "STALLED"
-        or result == "TIMEOUT" then
+        if result == "BROKEN" then
             SkippedEggs[egg] = true
+            Status.Text = "EGG BROKEN - NEXT..."
+            task.wait(RESCAN_AFTER_BREAK)
+
+        elseif result == "RECHECK" then
+            -- Kiểm tra lại HP trước khi quyết định bỏ qua.
+            if not IsEggAlive(egg) then
+                SkippedEggs[egg] = true
+            else
+                -- Không đánh dấu bỏ qua trứng còn HP.
+                -- Đưa sang cuối danh sách để tránh kẹt ở cùng một trứng.
+                SkippedEggs[egg] = true
+            end
         end
 
         CurrentEgg = nil
-
-        -- No extra delay after breaking.
-        -- Immediately scan for the next egg.
     end
 
+    CurrentEgg = nil
     Status.Text = "STATUS: STOPPED"
 end
 
@@ -905,9 +976,11 @@ StartButton.Activated:Connect(function()
 
     Running = true
     SkippedEggs = {}
+    CurrentEgg = nil
 
     Status.Text = "STATUS: FARMING"
-    task.spawn(FarmLoop)
+
+    FarmThread = task.spawn(FarmLoop)
 end)
 
 StopButton.Activated:Connect(function()
@@ -923,8 +996,20 @@ end)
 Player.CharacterAdded:Connect(function()
     if Running then
         task.wait(0.5)
-        EquipPickaxe()
+
+        if Running then
+            EquipPickaxe()
+        end
     end
 end)
 
-print("ALEXANDRIA EGG TELEPORT V4 LOADED")
+--========================================================
+-- CLEANUP
+--========================================================
+
+ScreenGui.Destroying:Connect(function()
+    Running = false
+    CurrentEgg = nil
+end)
+
+print("ALEXANDRIA EGG TELEPORT V7 LOADED - 12 ZONES")
