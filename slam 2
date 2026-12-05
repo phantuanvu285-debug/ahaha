@@ -7,7 +7,7 @@
  -- FIX: STEALPROMPT NESTED INSIDE STEALPOINT
  -- PRIORITY: CHICKEN > EQUIP BEST > NORMAL BREAK
  -- NORMAL EGG: HIGHEST HP FIRST, NEAREST IF HP TIED
- -- CONFIG VERSION 10
+ -- CONFIG VERSION 12 - ANTI-LAG
  --========================================================
 
 local Players = game:GetService("Players")
@@ -38,6 +38,7 @@ local Running = true
  local AutoBreak = false
  local AutoCollect = false
  local AutoEquipBest = false
+local AntiLag = false
  
 local AutoCollectByMoney = false
  local MoneyThresholdText = "100B"
@@ -167,10 +168,11 @@ end
 
 local function getConfig()
  return {
- Version = 11,
+ Version = 12,
  AutoBreak = AutoBreak,
  AutoCollect = AutoCollect,
  AutoEquipBest = AutoEquipBest,
+ AntiLag = AntiLag,
  AutoLoadConfig = AutoLoadConfig,
  AutoCollectByMoney = AutoCollectByMoney,
  MoneyThresholdText = MoneyThresholdText,
@@ -225,6 +227,7 @@ end
 AutoBreak = data.AutoBreak == true
 AutoCollect = data.AutoCollect == true
 AutoEquipBest = data.AutoEquipBest == true
+AntiLag = data.AntiLag == true
 AutoCollectByMoney = data.AutoCollectByMoney == true
 
 if type(data.MoneyThresholdText) == "string" then
@@ -708,14 +711,160 @@ local MoneyHint = label(CollectPanel,"K / M / B / T / Qa / Qi",UDim2.new(1,-20,0
 
 -- SETTINGS
 
-local ConfigPanel = panel(SettingsPage,"⚙  Config",UDim2.fromOffset(13,88),UDim2.fromOffset(283,175))
+local ConfigPanel = panel(SettingsPage,"⚙  Config",UDim2.fromOffset(13,88),UDim2.fromOffset(283,205))
 
 local SaveButton = button(ConfigPanel,"Save Config",UDim2.fromOffset(120,30),UDim2.fromOffset(12,42))
  local LoadButton = button(ConfigPanel,"Load Config",UDim2.fromOffset(120,30),UDim2.fromOffset(148,42))
  local AutoLoadButton = button(ConfigPanel,"Auto Load: ON",UDim2.new(1,-24,0,25),UDim2.fromOffset(12,80))
  local EquipBestButton,SetEquipBestVisual = makeToggle(ConfigPanel,"Auto Equip Best",111)
+local AntiLagButton,SetAntiLagVisual = makeToggle(ConfigPanel,"Anti-Lag (Reduce Effects)",140)
 
-local ConfigInfo = label(ConfigPanel,"File: AlexandriaFarm_Config.json",UDim2.new(1,-24,0,18),UDim2.fromOffset(12,145),9,Color3.fromRGB(135,135,140))
+local ConfigInfo = label(ConfigPanel,"File: AlexandriaFarm_Config.json",UDim2.new(1,-24,0,18),UDim2.fromOffset(12,178),9,Color3.fromRGB(135,135,140))
+
+--========================================================
+-- ANTI-LAG (LOCAL VISUAL OPTIMIZATION)
+-- Only changes client-side visual properties; never deletes
+-- gameplay objects, eggs, pets, prompts, or GUI elements.
+--========================================================
+
+local AntiLagCache = setmetatable({}, {__mode = "k"})
+local AntiLagConnections = {}
+local AntiLagApplying = false
+local AntiLagLightingShadow = nil
+local AntiLagTerrainDecoration = nil
+
+local function rememberAndSet(instance, property, value)
+    if not instance or not instance.Parent then return end
+
+    local ok, original = pcall(function()
+        return instance[property]
+    end)
+    if not ok then return end
+
+    local entry = AntiLagCache[instance]
+    if not entry then
+        entry = {}
+        AntiLagCache[instance] = entry
+    end
+
+    if entry[property] == nil then
+        entry[property] = original
+    end
+
+    pcall(function()
+        instance[property] = value
+    end)
+end
+
+local function optimizeVisualInstance(instance)
+    if not AntiLag or not instance then return end
+
+    if instance:IsA("ParticleEmitter")
+        or instance:IsA("Trail")
+        or instance:IsA("Beam")
+        or instance:IsA("Fire")
+        or instance:IsA("Smoke")
+        or instance:IsA("Sparkles") then
+
+        rememberAndSet(instance, "Enabled", false)
+
+    elseif instance:IsA("PostEffect") then
+        rememberAndSet(instance, "Enabled", false)
+
+    elseif instance:IsA("PointLight")
+        or instance:IsA("SpotLight")
+        or instance:IsA("SurfaceLight") then
+
+        rememberAndSet(instance, "Enabled", false)
+
+    elseif instance:IsA("BasePart") then
+        rememberAndSet(instance, "CastShadow", false)
+    end
+end
+
+local function restoreAntiLag()
+    for instance, properties in pairs(AntiLagCache) do
+        if instance and instance.Parent then
+            for property, original in pairs(properties) do
+                pcall(function()
+                    instance[property] = original
+                end)
+            end
+        end
+    end
+
+    table.clear(AntiLagCache)
+
+    pcall(function()
+        if AntiLagLightingShadow ~= nil then
+            game:GetService("Lighting").GlobalShadows = AntiLagLightingShadow
+        end
+    end)
+
+    pcall(function()
+        if AntiLagTerrainDecoration ~= nil then
+            workspace.Terrain.Decoration = AntiLagTerrainDecoration
+        end
+    end)
+end
+
+local function applyAntiLag(enabled)
+    AntiLag = enabled == true
+    if AntiLagApplying then return end
+    AntiLagApplying = true
+
+    if AntiLag then
+        local Lighting = game:GetService("Lighting")
+
+        if AntiLagLightingShadow == nil then
+            pcall(function()
+                AntiLagLightingShadow = Lighting.GlobalShadows
+            end)
+        end
+
+        if AntiLagTerrainDecoration == nil then
+            pcall(function()
+                AntiLagTerrainDecoration = workspace.Terrain.Decoration
+            end)
+        end
+
+        pcall(function()
+            Lighting.GlobalShadows = false
+        end)
+
+        pcall(function()
+            workspace.Terrain.Decoration = false
+        end)
+
+        -- Process existing visual instances.
+        for _, instance in ipairs(workspace:GetDescendants()) do
+            optimizeVisualInstance(instance)
+        end
+
+        for _, instance in ipairs(Lighting:GetDescendants()) do
+            optimizeVisualInstance(instance)
+        end
+
+        -- Also optimize effects created while Anti-Lag is enabled.
+        if not AntiLagConnections.Workspace then
+            AntiLagConnections.Workspace = workspace.DescendantAdded:Connect(function(instance)
+                if AntiLag then optimizeVisualInstance(instance) end
+            end)
+        end
+
+        if not AntiLagConnections.Lighting then
+            AntiLagConnections.Lighting = Lighting.DescendantAdded:Connect(function(instance)
+                if AntiLag then optimizeVisualInstance(instance) end
+            end)
+        end
+    else
+        restoreAntiLag()
+    end
+
+    AntiLagApplying = false
+end
+
+
 
 local function updateAutoLoadButton()
  AutoLoadButton.Text = "Auto Load: "..(AutoLoadConfig and "ON" or "OFF")
@@ -1680,6 +1829,8 @@ if success then
     SetCollectVisual(AutoCollect)
     SetMoneyFilterVisual(AutoCollectByMoney)
     SetEquipBestVisual(AutoEquipBest)
+    SetAntiLagVisual(AntiLag)
+    applyAntiLag(AntiLag)
 
     MoneyInput.Text = MoneyThresholdText
     updateMoneyHint()
@@ -1708,6 +1859,14 @@ AutoLoadButton.MouseButton1Click:Connect(function()
  updateAutoLoadButton()
  saveConfig()
  end)
+
+AntiLagButton.MouseButton1Click:Connect(function()
+    applyAntiLag(not AntiLag)
+    SetAntiLagVisual(AntiLag)
+    setStatus(AntiLag and "Anti-Lag Enabled" or "Anti-Lag Disabled")
+    saveConfig()
+end)
+
 
 EquipBestButton.MouseButton1Click:Connect(function()
  AutoEquipBest = not AutoEquipBest
@@ -1768,6 +1927,7 @@ AutoCollect = false
 AutoEquipBest = false
 AutoCollectByMoney = false
 EquipBestPending = false
+applyAntiLag(false)
 
 Gui:Destroy()
 
@@ -1786,6 +1946,8 @@ SetBreakVisual(AutoBreak)
  SetCollectVisual(AutoCollect)
  SetMoneyFilterVisual(AutoCollectByMoney)
  SetEquipBestVisual(AutoEquipBest)
+ SetAntiLagVisual(AntiLag)
+ applyAntiLag(AntiLag)
 
 MoneyInput.Text = MoneyThresholdText
  updateMoneyHint()
@@ -1932,7 +2094,7 @@ end)
  --========================================================
 
 print("====================================")
- print("[Alexandria Farm] BUILD 1.2.3 LOADED")
+ print("[Alexandria Farm] BUILD 1.2.3 ANTI-LAG LOADED")
  print("[Alexandria Farm] Chicken Prompt: RECURSIVE SCAN")
  print("[Alexandria Farm] Prompt Path: StealPoint/StealPrompt")
  print("[Alexandria Farm] Normal Egg Priority: HIGHEST HP")
@@ -1942,6 +2104,6 @@ print("====================================")
  print("[Alexandria Farm] Dropdown Overlay: ON")
  print("[Alexandria Farm] Chicken Priority: ON")
  print("[Alexandria Farm] Auto Equip Best:",AutoEquipBest)
- print("[Alexandria Farm] Config Version: 11")
+ print("[Alexandria Farm] Config Version: 12")
  print("[Alexandria Farm] Config File:",ConfigFile)
  print("====================================")
