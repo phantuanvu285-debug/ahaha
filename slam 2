@@ -127,7 +127,7 @@ local RarityOptions = {
  }
 
 local ZoneOptions = {}
- for i = 1,11 do
+ for i = 1,12 do
  ZoneOptions[i] = "Zone"..i
  end
 
