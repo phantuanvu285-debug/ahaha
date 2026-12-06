@@ -1,1015 +1,1099 @@
 --========================================================
--- BREAK A BADDIE EGG - ALEXANDRIA EGG TELEPORT V7 FULL
--- BASE: USER V6
--- FIX: SCAN ALL 12 SPAWNED RARITY FOLDERS
--- FIX: ZONE 11 ETERNAL
--- FIX: ZONE 12 TRANSCENDENT
--- FIX: ONLY DIRECT MODELS INSIDE EGGS
--- FIX: NEVER SCAN ANIMALS
--- FIX: ORDER + FOLDER FALLBACK
--- FIX: AUTO EQUIP PICKAXE
--- FIX: FAST NEXT EGG AFTER BREAK
--- FIX: DO NOT SKIP LIVING EGGS ON TEMPORARY HP DELAY
--- FIX: WATCH NEW EGGS
--- KEEP: ALEXANDRIA GUI
--- KEEP: 12 ZONE MULTI SELECT
--- KEEP: SELECT ALL / CLEAR ALL
--- KEEP: DRAG / MINIMIZE / CLOSE
+-- ALEXANDRIA SONIC EGG - V6 FULL
+-- BASE: V5
+-- UI UPDATE:
+-- 1. MINIMIZE (-) / CLOSE (X)
+-- 2. GỘP START / STOP BREAK THÀNH 1 NÚT
+-- 3. BỎ STATUS
+-- 4. BỎ COPY LOG
+-- 5. BỎ SEARCHING
+-- 6. BỎ RETURN LABEL (VẪN GIỮ RETURN FUNCTION)
 --========================================================
+
+if _G.AlexSonicV5 then
+    pcall(function() _G.AlexSonicV5.Stop() end)
+end
+
+if _G.AlexSonicV6 then
+    pcall(function() _G.AlexSonicV6.Stop() end)
+end
 
 local Players = game:GetService("Players")
-local CoreGui = game:GetService("CoreGui")
-local UIS = game:GetService("UserInputService")
+local RS = game:GetService("ReplicatedStorage")
+local LP = Players.LocalPlayer
+local PlayerGui = LP:WaitForChild("PlayerGui")
 
-local Player = Players.LocalPlayer
-
---========================================================
--- CONFIG
---========================================================
-
-local HEALTH_POLL = 0.08
-local NO_EGG_DELAY = 0.15
-local EDGE_DISTANCE = 0.8
-local RESCAN_AFTER_BREAK = 0.03
-local STALL_TIMEOUT = 25
-local MAX_WAIT_EGG = 120
-
-local ZoneNames = {
-    [1] = "HiddenLeaf",
-    [2] = "Marineford",
-    [3] = "HuecoMundo",
-    [4] = "Paradis",
-    [5] = "InfinityCastle",
-    [6] = "Shibuya",
-    [7] = "HunterForest",
-    [8] = "HeroAcademy",
-    [9] = "DevilCity",
-    [10] = "Primordial",
-    [11] = "Eternal",
-    [12] = "Transcendent"
-}
-
-local ZoneFolderOrder = {
-    Common = 1,
-    Epic = 2,
-    Legendary = 3,
-    Divine = 4,
-    Sacred = 5,
-    Secret = 6,
-    Godly = 7,
-    Cosmic = 8,
-    Apex = 9,
-    Primordial = 10,
-    Eternal = 11,
-    Transcendent = 12
-}
-
-local SelectedZones = {}
-for i = 1, 12 do
-    SelectedZones[i] = true
-end
+local Zones = workspace:WaitForChild("Zones")
+local Drops = workspace:WaitForChild("Drops")
+local EggHit = RS:WaitForChild("EggHit")
 
 local Running = false
-local SkippedEggs = {}
-local CurrentEgg = nil
-local FarmThread = nil
+local CollectEnabled = false
+local CollectBusy = false
+local SelectedZone
+local Logs = {}
+local AttackDelay = 0.47
+local CurrentEgg
 
---========================================================
--- CLEAN OLD GUI
---========================================================
+local RETURN_POSITION =
+    CFrame.new(265.779358, 66.559387, -77.839531)
+    * CFrame.Angles(0, 0.094571, 0)
 
-pcall(function()
-    local old = CoreGui:FindFirstChild("AlexandriaEggTeleport")
-    if old then old:Destroy() end
-end)
+local SelectedRarities = {
+    Common = true,
+    UnCommon = true,
+    Uncommon = true,
+    Rare = true,
+    Epic = true,
+    Legendary = true,
+    Mythic = true,
+    Cosmic = true,
+    Secret = true,
+    Eternal = true
+}
 
-pcall(function()
-    local old = Player.PlayerGui:FindFirstChild("AlexandriaEggTeleport")
-    if old then old:Destroy() end
-end)
+local RarityOrder = {
+    "Common", "UnCommon", "Rare", "Epic",
+    "Legendary", "Mythic", "Cosmic", "Secret", "Eternal"
+}
 
---========================================================
--- GUI ROOT
---========================================================
+local MinIncome = 0
+local Collected = {}
 
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "AlexandriaEggTeleport"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-
-local GuiParent = CoreGui
-
-pcall(function()
-    if gethui then
-        GuiParent = gethui()
-    end
-end)
-
-local success = pcall(function()
-    ScreenGui.Parent = GuiParent
-end)
-
-if not success then
-    ScreenGui.Parent = Player:WaitForChild("PlayerGui")
-end
-
---========================================================
--- GUI HELPERS
---========================================================
-
-local function Corner(obj, radius)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, radius or 8)
-    c.Parent = obj
-end
-
-local function Stroke(obj, color, thickness)
-    local s = Instance.new("UIStroke")
-    s.Color = color or Color3.fromRGB(65, 75, 100)
-    s.Thickness = thickness or 1
-    s.Parent = obj
-end
-
-local function MakeLabel(parent, text, size, position, textSize)
-    local label = Instance.new("TextLabel")
-    label.BackgroundTransparency = 1
-    label.Size = size
-    label.Position = position
-    label.Font = Enum.Font.GothamBold
-    label.Text = text
-    label.TextSize = textSize or 13
-    label.TextColor3 = Color3.fromRGB(235, 238, 245)
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = parent
-    return label
-end
-
-local function MakeButton(parent, text, size, position, color)
-    local button = Instance.new("TextButton")
-    button.Size = size
-    button.Position = position
-    button.BackgroundColor3 = color or Color3.fromRGB(43, 49, 65)
-    button.Text = text
-    button.TextColor3 = Color3.fromRGB(245, 245, 250)
-    button.Font = Enum.Font.GothamBold
-    button.TextSize = 12
-    button.AutoButtonColor = true
-    button.Parent = parent
-    Corner(button, 7)
-    return button
-end
-
-local function MakeDraggable(frame, handle)
-    local dragging = false
-    local dragStart
-    local startPos
-
-    handle.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-
-            dragging = true
-            dragStart = input.Position
-            startPos = frame.Position
-
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragging = false
-                end
-            end)
-        end
-    end)
-
-    UIS.InputChanged:Connect(function(input)
-        if dragging and (
-            input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch
-        ) then
-            local delta = input.Position - dragStart
-
-            frame.Position = UDim2.new(
-                startPos.X.Scale,
-                startPos.X.Offset + delta.X,
-                startPos.Y.Scale,
-                startPos.Y.Offset + delta.Y
-            )
-        end
-    end)
-end
-
---========================================================
--- MAIN WINDOW
---========================================================
-
-local Main = Instance.new("Frame")
-Main.Name = "Main"
-Main.Size = UDim2.fromOffset(310, 225)
-Main.Position = UDim2.new(0.5, -155, 0.5, -112)
-Main.BackgroundColor3 = Color3.fromRGB(20, 23, 32)
-Main.BorderSizePixel = 0
-Main.Parent = ScreenGui
-Corner(Main, 11)
-Stroke(Main, Color3.fromRGB(75, 88, 120), 1)
-
-local Header = Instance.new("Frame")
-Header.Size = UDim2.new(1, 0, 0, 38)
-Header.BackgroundColor3 = Color3.fromRGB(29, 34, 48)
-Header.BorderSizePixel = 0
-Header.Parent = Main
-Corner(Header, 10)
-
-MakeLabel(
-    Header,
-    "Λ  ALEXANDRIA EGG FARM V7",
-    UDim2.new(1, -90, 1, 0),
-    UDim2.fromOffset(12, 0),
-    12
-)
-
-local MinButton = MakeButton(
-    Header, "—",
-    UDim2.fromOffset(30, 26),
-    UDim2.new(1, -68, 0, 6),
-    Color3.fromRGB(55, 65, 88)
-)
-
-local CloseButton = MakeButton(
-    Header, "X",
-    UDim2.fromOffset(30, 26),
-    UDim2.new(1, -34, 0, 6),
-    Color3.fromRGB(145, 55, 65)
-)
-
-MakeDraggable(Main, Header)
-
-local Status = MakeLabel(
-    Main,
-    "STATUS: READY",
-    UDim2.new(1, -24, 0, 25),
-    UDim2.fromOffset(12, 48),
-    12
-)
-
-Status.TextColor3 = Color3.fromRGB(100, 220, 160)
-
-local ZoneStatus = MakeLabel(
-    Main,
-    "ZONE: 12/12 SELECTED",
-    UDim2.new(1, -24, 0, 22),
-    UDim2.fromOffset(12, 76),
-    11
-)
-
-ZoneStatus.TextColor3 = Color3.fromRGB(150, 180, 255)
-
-local StartButton = MakeButton(
-    Main,
-    "START FARM",
-    UDim2.new(1, -24, 0, 37),
-    UDim2.fromOffset(12, 108),
-    Color3.fromRGB(35, 135, 90)
-)
-
-local StopButton = MakeButton(
-    Main,
-    "STOP FARM",
-    UDim2.new(1, -24, 0, 35),
-    UDim2.fromOffset(12, 151),
-    Color3.fromRGB(145, 55, 65)
-)
-
-local ZoneButton = MakeButton(
-    Main,
-    "OPEN ZONE SELECTOR",
-    UDim2.new(1, -24, 0, 27),
-    UDim2.fromOffset(12, 191),
-    Color3.fromRGB(55, 75, 125)
-)
-
---========================================================
--- ZONE SELECTOR
---========================================================
-
-local ZonePanel = Instance.new("Frame")
-ZonePanel.Name = "ZoneSelector"
-ZonePanel.Size = UDim2.fromOffset(245, 355)
-ZonePanel.Position = UDim2.new(0.5, 165, 0.5, -175)
-ZonePanel.BackgroundColor3 = Color3.fromRGB(19, 23, 33)
-ZonePanel.BorderSizePixel = 0
-ZonePanel.Visible = true
-ZonePanel.Parent = ScreenGui
-Corner(ZonePanel, 10)
-Stroke(ZonePanel, Color3.fromRGB(75, 88, 120), 1)
-
-local ZoneHeader = Instance.new("Frame")
-ZoneHeader.Size = UDim2.new(1, 0, 0, 36)
-ZoneHeader.BackgroundColor3 = Color3.fromRGB(30, 36, 52)
-ZoneHeader.BorderSizePixel = 0
-ZoneHeader.Parent = ZonePanel
-Corner(ZoneHeader, 9)
-
-MakeLabel(
-    ZoneHeader,
-    "SELECT FARM ZONES",
-    UDim2.new(1, -15, 1, 0),
-    UDim2.fromOffset(10, 0),
-    12
-)
-
-MakeDraggable(ZonePanel, ZoneHeader)
-
-local ZoneCount = MakeLabel(
-    ZonePanel,
-    "Selected: 12 / 12",
-    UDim2.new(1, -20, 0, 22),
-    UDim2.fromOffset(10, 39),
-    11
-)
-
-ZoneCount.TextColor3 = Color3.fromRGB(150, 180, 255)
-
-local SelectAllButton = MakeButton(
-    ZonePanel,
-    "SELECT ALL",
-    UDim2.new(0.48, -5, 0, 29),
-    UDim2.fromOffset(8, 64),
-    Color3.fromRGB(35, 115, 85)
-)
-
-local ClearAllButton = MakeButton(
-    ZonePanel,
-    "CLEAR ALL",
-    UDim2.new(0.48, -5, 0, 29),
-    UDim2.new(0.52, 0, 0, 64),
-    Color3.fromRGB(130, 55, 65)
-)
-
-local ZoneScroll = Instance.new("ScrollingFrame")
-ZoneScroll.Name = "ZoneList"
-ZoneScroll.Size = UDim2.new(1, -16, 1, -108)
-ZoneScroll.Position = UDim2.fromOffset(8, 100)
-ZoneScroll.BackgroundColor3 = Color3.fromRGB(13, 16, 24)
-ZoneScroll.BorderSizePixel = 0
-ZoneScroll.ScrollBarThickness = 5
-ZoneScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-ZoneScroll.ScrollingDirection = Enum.ScrollingDirection.Y
-ZoneScroll.Parent = ZonePanel
-Corner(ZoneScroll, 7)
-
-local ZoneLayout = Instance.new("UIListLayout")
-ZoneLayout.Padding = UDim.new(0, 5)
-ZoneLayout.SortOrder = Enum.SortOrder.LayoutOrder
-ZoneLayout.Parent = ZoneScroll
-
-local ZonePadding = Instance.new("UIPadding")
-ZonePadding.PaddingTop = UDim.new(0, 6)
-ZonePadding.PaddingBottom = UDim.new(0, 6)
-ZonePadding.PaddingLeft = UDim.new(0, 6)
-ZonePadding.PaddingRight = UDim.new(0, 6)
-ZonePadding.Parent = ZoneScroll
-
-local ZoneButtons = {}
-
-local function CountSelected()
-    local count = 0
-    for i = 1, 12 do
-        if SelectedZones[i] then
-            count += 1
-        end
-    end
-    return count
-end
-
-local function UpdateZoneUI()
-    local count = CountSelected()
-
-    ZoneCount.Text = "Selected: " .. count .. " / 12"
-    ZoneStatus.Text = "ZONE: " .. count .. "/12 SELECTED"
-
-    for i = 1, 12 do
-        local button = ZoneButtons[i]
-
-        if button then
-            if SelectedZones[i] then
-                button.BackgroundColor3 = Color3.fromRGB(35, 105, 80)
-                button.Text = "✓  Zone " .. i .. " - " .. ZoneNames[i]
-                button.TextColor3 = Color3.fromRGB(225, 255, 235)
-            else
-                button.BackgroundColor3 = Color3.fromRGB(43, 48, 62)
-                button.Text = "□  Zone " .. i .. " - " .. ZoneNames[i]
-                button.TextColor3 = Color3.fromRGB(175, 180, 195)
-            end
-        end
+local function Log(s)
+    table.insert(Logs, "[" .. os.clock() .. "] " .. tostring(s))
+    if #Logs > 200 then
+        table.remove(Logs, 1)
     end
 end
-
-for i = 1, 12 do
-    local button = MakeButton(
-        ZoneScroll,
-        "",
-        UDim2.new(1, -2, 0, 34),
-        UDim2.fromOffset(0, 0),
-        Color3.fromRGB(35, 105, 80)
-    )
-
-    button.LayoutOrder = i
-    button.TextXAlignment = Enum.TextXAlignment.Left
-    button.TextSize = 11
-    button.Parent = ZoneScroll
-
-    ZoneButtons[i] = button
-
-    button.Activated:Connect(function()
-        SelectedZones[i] = not SelectedZones[i]
-        UpdateZoneUI()
-    end)
-end
-
-UpdateZoneUI()
-
-SelectAllButton.Activated:Connect(function()
-    for i = 1, 12 do
-        SelectedZones[i] = true
-    end
-    UpdateZoneUI()
-end)
-
-ClearAllButton.Activated:Connect(function()
-    for i = 1, 12 do
-        SelectedZones[i] = false
-    end
-    UpdateZoneUI()
-end)
-
-ZoneButton.Activated:Connect(function()
-    ZonePanel.Visible = not ZonePanel.Visible
-end)
-
---========================================================
--- MINIMIZE / CLOSE
---========================================================
-
-local minimized = false
-
-MinButton.Activated:Connect(function()
-    minimized = not minimized
-
-    Status.Visible = not minimized
-    ZoneStatus.Visible = not minimized
-    StartButton.Visible = not minimized
-    StopButton.Visible = not minimized
-    ZoneButton.Visible = not minimized
-
-    Main.Size = minimized
-        and UDim2.fromOffset(310, 38)
-        or UDim2.fromOffset(310, 225)
-end)
-
-CloseButton.Activated:Connect(function()
-    Running = false
-    ScreenGui:Destroy()
-end)
-
---========================================================
--- CHARACTER / PICKAXE
---========================================================
 
 local function GetCharacter()
-    return Player.Character
+    return LP.Character
 end
 
 local function GetRoot()
-    local character = GetCharacter()
-    if not character then return nil end
-    return character:FindFirstChild("HumanoidRootPart")
+    local c = GetCharacter()
+    return c and c:FindFirstChild("HumanoidRootPart")
 end
 
-local function IsPickaxe(tool)
-    if not tool or not tool:IsA("Tool") then
-        return false
-    end
-
-    local itemType = tool:GetAttribute("ItemType")
-    local name = string.lower(tool.Name)
-
-    return itemType == "Pickaxe"
-        or string.find(name, "pickaxe", 1, true) ~= nil
+local function GetHumanoid()
+    local c = GetCharacter()
+    return c and c:FindFirstChildOfClass("Humanoid")
 end
 
-local function FindPickaxe()
+--========================================================
+-- CRUSHER WEAPON
+--========================================================
+
+local function IsCrusherTool(tool)
+    return tool
+        and tool:IsA("Tool")
+        and tool:GetAttribute("Crusher") ~= nil
+end
+
+local function GetCrusher()
     local character = GetCharacter()
-    local backpack = Player:FindFirstChildOfClass("Backpack")
+    local backpack = LP:FindFirstChildOfClass("Backpack")
 
     if character then
         for _, tool in ipairs(character:GetChildren()) do
-            if IsPickaxe(tool) then
-                return tool
+            if IsCrusherTool(tool) then
+                return tool, true
             end
         end
     end
 
     if backpack then
         for _, tool in ipairs(backpack:GetChildren()) do
-            if IsPickaxe(tool) then
-                return tool
+            if IsCrusherTool(tool) then
+                return tool, false
             end
         end
     end
 
-    return nil
+    return nil, false
 end
 
-local function EquipPickaxe()
-    local character = GetCharacter()
-    if not character then return false end
-
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
-    if not humanoid then return false end
-
-    local tool = FindPickaxe()
+local function EquipCrusher()
+    local tool, equipped = GetCrusher()
 
     if not tool then
-        Status.Text = "ERROR: PICKAXE NOT FOUND"
+        Log("CRUSHER NOT FOUND")
         return false
     end
 
-    if tool.Parent == character then
-        return true
-    end
+    if equipped then return true end
 
-    local ok = pcall(function()
+    local humanoid = GetHumanoid()
+    if not humanoid then return false end
+
+    local ok, err = pcall(function()
         humanoid:EquipTool(tool)
     end)
 
     if not ok then
+        Log("EQUIP ERROR: " .. tostring(err))
         return false
     end
 
-    task.wait(0.05)
-    return tool.Parent == character
+    task.wait(0.3)
+
+    local current, nowEquipped = GetCrusher()
+    return current ~= nil and nowEquipped
 end
 
 --========================================================
--- EGG HELPERS
+-- AUTO SWING
 --========================================================
 
-local function IsEggAlive(egg)
-    if not egg or not egg.Parent then
-        return false
-    end
+local function GetAutoSwingButton()
+    local interface = PlayerGui:FindFirstChild("Interface")
+    local hud = interface and interface:FindFirstChild("HUD")
+    local auto = hud and hud:FindFirstChild("AutoSwing")
+    local button = auto and auto:FindFirstChild("Button")
 
-    if egg:GetAttribute("Broken") == true then
-        return false
-    end
-
-    local health = egg:GetAttribute("Health")
-
-    if typeof(health) == "number" and health <= 0 then
-        return false
-    end
-
-    return true
-end
-
-local function GetEggPosition(egg)
-    if not egg or not egg.Parent then
-        return nil
-    end
-
-    if egg:IsA("Model") then
-        local ok, pivot = pcall(function()
-            return egg:GetPivot()
-        end)
-
-        if ok then
-            return pivot.Position
-        end
-    elseif egg:IsA("BasePart") then
-        return egg.Position
+    if button and button:IsA("ImageButton") then
+        return button
     end
 
     return nil
 end
 
---========================================================
--- ZONE DETECTION
---========================================================
+local function GetSwingState(button)
+    if not button then return nil end
 
-local function DetermineEggZone(egg, eggsFolder)
-    if not egg then return nil end
+    local names = {"Enabled", "On", "Active", "AutoSwing"}
 
-    local order = egg:GetAttribute("Order")
-
-    if typeof(order) == "number" then
-        order = math.floor(order)
-        if order >= 1 and order <= 12 then
-            return order
+    for _, name in ipairs(names) do
+        local value = button:GetAttribute(name)
+        if typeof(value) == "boolean" then
+            return value
         end
     end
 
-    local parent = egg.Parent
+    local parent = button.Parent
 
-    while parent and parent ~= workspace do
-        local parentOrder = parent:GetAttribute("Order")
-
-        if typeof(parentOrder) == "number" then
-            parentOrder = math.floor(parentOrder)
-
-            if parentOrder >= 1 and parentOrder <= 12 then
-                return parentOrder
+    if parent then
+        for _, name in ipairs(names) do
+            local value = parent:GetAttribute(name)
+            if typeof(value) == "boolean" then
+                return value
             end
         end
-
-        parent = parent.Parent
-    end
-
-    if eggsFolder and eggsFolder.Parent then
-        local folderName = eggsFolder.Parent.Name
-        if ZoneFolderOrder[folderName] then
-            return ZoneFolderOrder[folderName]
-        end
     end
 
     return nil
 end
 
---========================================================
--- VALID EGG CHECK
---========================================================
+local function ClickAutoSwing(button)
+    if not button then return false end
 
-local function IsValidEgg(egg, eggsFolder)
-    if not egg or not egg:IsA("Model") then
+    if typeof(firesignal) == "function" then
+        return pcall(function()
+            firesignal(button.Activated)
+        end)
+    end
+
+    return false
+end
+
+local function EnableAutoSwing()
+    if not EquipCrusher() then return false end
+
+    local button = GetAutoSwingButton()
+    if not button then
+        Log("AUTOSWING BUTTON NOT FOUND")
         return false
     end
 
-    if not eggsFolder or egg.Parent ~= eggsFolder then
-        return false
+    if GetSwingState(button) == true then
+        return true
     end
 
-    if eggsFolder.Name ~= "Eggs" then
-        return false
+    local ok = ClickAutoSwing(button)
+    if not ok then return false end
+
+    task.wait(0.35)
+
+    button = GetAutoSwingButton()
+    if not button then return false end
+
+    local state = GetSwingState(button)
+
+    if state == true then
+        Log("AUTOSWING ON")
+        return true
     end
 
-    if egg:GetAttribute("Broken") == true then
-        return false
-    end
+    _G.AlexSonicV6.SwingImage = button.Image
+    _G.AlexSonicV6.SwingColor = button.ImageColor3
 
-    local hasEggData =
-        egg:GetAttribute("BaddieEgg") ~= nil
-        or egg:GetAttribute("EggKind") ~= nil
-        or (
-            egg:GetAttribute("Health") ~= nil
-            and egg:GetAttribute("MaxHealth") ~= nil
-        )
-
-    if not hasEggData then
-        return false
-    end
-
+    Log("AUTOSWING ACTIVATED")
     return true
 end
 
---========================================================
--- SCAN SPAWNED EGGS
---========================================================
+local function KeepAutoSwingOn()
+    if not Running or CollectBusy then return end
+    if not EquipCrusher() then return end
 
-local function GetSpawnedFolder()
-    local corridor = workspace:FindFirstChild("Corridor")
-    if not corridor then return nil end
+    local button = GetAutoSwingButton()
+    if not button then return end
 
-    return corridor:FindFirstChild("Spawned")
+    local state = GetSwingState(button)
+
+    if state == false then
+        ClickAutoSwing(button)
+        Log("AUTOSWING RE-ENABLED")
+        return
+    elseif state == true then
+        return
+    end
+
+    local savedImage = _G.AlexSonicV6.SwingImage
+    local savedColor = _G.AlexSonicV6.SwingColor
+
+    if savedImage ~= nil then
+        if button.Image ~= savedImage
+        or button.ImageColor3 ~= savedColor then
+            ClickAutoSwing(button)
+            task.wait(0.25)
+
+            button = GetAutoSwingButton()
+            if button then
+                _G.AlexSonicV6.SwingImage = button.Image
+                _G.AlexSonicV6.SwingColor = button.ImageColor3
+            end
+        end
+    end
 end
 
-local function AddEggsFromFolder(result, eggsFolder)
-    if not eggsFolder then return end
+--========================================================
+-- EGG FINDER
+--========================================================
 
-    for _, egg in ipairs(eggsFolder:GetChildren()) do
-        if IsValidEgg(egg, eggsFolder)
-        and IsEggAlive(egg)
-        and not SkippedEggs[egg] then
+local function GetEggPosition(egg)
+    if not egg or not egg.Parent then return nil end
 
-            local zoneIndex = DetermineEggZone(egg, eggsFolder)
+    local ok, pivot = pcall(function()
+        return egg:GetPivot()
+    end)
 
-            if zoneIndex and SelectedZones[zoneIndex] then
-                local position = GetEggPosition(egg)
+    return ok and pivot.Position or nil
+end
 
-                if position then
-                    table.insert(result, {
-                        Egg = egg,
-                        Zone = zoneIndex,
-                        Position = position
-                    })
+local function GetHealth(egg)
+    return tonumber(egg:GetAttribute("Health")) or 0
+end
+
+local function FindEgg()
+    if not SelectedZone then return nil end
+
+    local folder = SelectedZone:FindFirstChild("Eggs")
+    if not folder then return nil end
+
+    local root = GetRoot()
+    local best
+    local bestDistance = math.huge
+
+    for _, egg in ipairs(folder:GetChildren()) do
+        if egg:IsA("Model") and GetHealth(egg) > 0 then
+            local pos = GetEggPosition(egg)
+
+            if pos then
+                local distance = root
+                    and (root.Position - pos).Magnitude
+                    or 0
+
+                if distance < bestDistance then
+                    best = egg
+                    bestDistance = distance
                 end
             end
         end
     end
-end
 
-local function GetAllEggs()
-    local result = {}
-    local spawned = GetSpawnedFolder()
-
-    if not spawned then
-        return result
-    end
-
-    -- Quét tất cả folder rarity, bao gồm Eternal và Transcendent.
-    for _, folder in ipairs(spawned:GetChildren()) do
-        local eggsFolder = folder:FindFirstChild("Eggs")
-
-        if eggsFolder and eggsFolder:IsA("Folder") then
-            AddEggsFromFolder(result, eggsFolder)
-        end
-    end
-
-    return result
-end
-
---========================================================
--- NEAREST EGG
---========================================================
-
-local function GetNearestEgg()
-    local root = GetRoot()
-    if not root then return nil end
-
-    local eggs = GetAllEggs()
-    local nearest = nil
-    local nearestDistance = math.huge
-
-    for _, info in ipairs(eggs) do
-        local distance = (root.Position - info.Position).Magnitude
-
-        if distance < nearestDistance then
-            nearestDistance = distance
-            nearest = info
-        end
-    end
-
-    return nearest
-end
-
---========================================================
--- TELEPORT CLOSE TO EGG EDGE
---========================================================
-
-local function GetEggBounds(egg)
-    if not egg or not egg.Parent then
-        return nil, nil
-    end
-
-    if egg:IsA("Model") then
-        local ok, cf, size = pcall(function()
-            return egg:GetBoundingBox()
-        end)
-
-        if ok then
-            return cf, size
-        end
-    elseif egg:IsA("BasePart") then
-        return egg.CFrame, egg.Size
-    end
-
-    return nil, nil
+    return best
 end
 
 local function TeleportToEgg(egg)
     local root = GetRoot()
-    if not root then return false end
+    local pos = GetEggPosition(egg)
 
-    local boxCF, boxSize = GetEggBounds(egg)
+    if not root or not pos then return false end
 
-    if not boxCF or not boxSize then
+    root.CFrame = CFrame.new(pos + Vector3.new(0, 0, 7))
+    return true
+end
+
+--========================================================
+-- PET DATA FINDER
+--========================================================
+
+local function GetPetPosition(pet)
+    if not pet or not pet.Parent then return nil end
+
+    local ok, cf = pcall(function()
+        return pet:GetPivot()
+    end)
+
+    return ok and cf.Position or nil
+end
+
+local function FindAttribute(model, names)
+    for _, name in ipairs(names) do
+        local value = model:GetAttribute(name)
+        if value ~= nil then
+            return value
+        end
+    end
+
+    for _, obj in ipairs(model:GetDescendants()) do
+        for _, name in ipairs(names) do
+            local value = obj:GetAttribute(name)
+            if value ~= nil then
+                return value
+            end
+        end
+    end
+
+    return nil
+end
+
+local function FindTextValue(model, keywords)
+    for _, obj in ipairs(model:GetDescendants()) do
+        if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+            local text = tostring(obj.Text)
+
+            for _, keyword in ipairs(keywords) do
+                if text:lower():find(keyword:lower(), 1, true) then
+                    return text
+                end
+            end
+        end
+    end
+
+    return nil
+end
+
+local function GetPetRarity(pet)
+    local value = FindAttribute(pet, {
+        "Rarity", "RarityName", "Tier", "PetRarity"
+    })
+
+    if value ~= nil then
+        return tostring(value)
+    end
+
+    local text = FindTextValue(pet, {
+        "Common", "UnCommon", "Rare", "Epic",
+        "Legendary", "Mythic", "Cosmic", "Secret", "Eternal"
+    })
+
+    if text then
+        for _, rarity in ipairs(RarityOrder) do
+            if text:lower():find(rarity:lower(), 1, true) then
+                return rarity
+            end
+        end
+    end
+
+    return nil
+end
+
+local function ParseIncome(value)
+    if typeof(value) == "number" then
+        return value
+    end
+
+    if value == nil then return nil end
+
+    local s = tostring(value):upper()
+        :gsub("%$", "")
+        :gsub("/S", "")
+        :gsub(",", "")
+        :gsub("%s+", "")
+
+    local number = tonumber(s)
+    if number then return number end
+
+    local amount, suffix = s:match("([%d%.]+)([KMBTQ])")
+    if not amount then return nil end
+
+    local multipliers = {
+        K = 1e3,
+        M = 1e6,
+        B = 1e9,
+        T = 1e12,
+        Q = 1e15
+    }
+
+    return tonumber(amount) * (multipliers[suffix] or 1)
+end
+
+local function GetPetIncome(pet)
+    local value = FindAttribute(pet, {
+        "MoneyPerSecond", "Income", "IncomePerSecond",
+        "CashPerSecond", "MoneyPerSec", "CoinsPerSecond"
+    })
+
+    if value ~= nil then
+        return ParseIncome(value)
+    end
+
+    local text = FindTextValue(pet, {
+        "/s", "per second"
+    })
+
+    return ParseIncome(text)
+end
+
+local function GetPickupPrompt(pet)
+    for _, obj in ipairs(pet:GetDescendants()) do
+        if obj:IsA("ProximityPrompt") then
+            local action = obj.ActionText:lower()
+            local name = obj.Name:lower()
+
+            if action:find("steal")
+            or action:find("pick")
+            or name:find("pickup") then
+                return obj
+            end
+        end
+    end
+
+    return nil
+end
+
+local function IsSelectedRarity(rarity)
+    if not rarity then return false end
+
+    for selected, enabled in pairs(SelectedRarities) do
+        if enabled and selected:lower() == rarity:lower() then
+            return true
+        end
+    end
+
+    return false
+end
+
+local function IsEligiblePet(pet)
+    if not pet:IsA("Model") then return false end
+    if Collected[pet] then return false end
+
+    local character = FindAttribute(pet, {"Character"})
+    if character == nil then return false end
+
+    local rarity = GetPetRarity(pet)
+    local income = GetPetIncome(pet)
+
+    if not rarity or not income then
         return false
     end
 
-    local direction = root.Position - boxCF.Position
-    direction = Vector3.new(direction.X, 0, direction.Z)
-
-    if direction.Magnitude < 0.01 then
-        direction = Vector3.new(0, 0, 1)
-    else
-        direction = direction.Unit
+    if not IsSelectedRarity(rarity) then
+        return false
     end
 
-    local localDirection = boxCF:VectorToObjectSpace(direction)
+    if income < MinIncome then
+        return false
+    end
 
-    local halfExtent =
-        math.abs(localDirection.X) * boxSize.X / 2
-        + math.abs(localDirection.Z) * boxSize.Z / 2
+    local prompt = GetPickupPrompt(pet)
+    if not prompt or not prompt.Enabled then
+        return false
+    end
 
-    local distance = halfExtent + EDGE_DISTANCE
+    return true, rarity, income, prompt
+end
 
-    local targetPosition = Vector3.new(
-        boxCF.Position.X + direction.X * distance,
-        root.Position.Y,
-        boxCF.Position.Z + direction.Z * distance
+local function FindDrop()
+    local best
+    local bestDistance = math.huge
+    local root = GetRoot()
+
+    for _, pet in ipairs(Drops:GetChildren()) do
+        local eligible, rarity, income, prompt = IsEligiblePet(pet)
+
+        if eligible then
+            local pos = GetPetPosition(pet)
+
+            if pos then
+                local distance = root
+                    and (root.Position - pos).Magnitude
+                    or 0
+
+                if distance < bestDistance then
+                    best = {
+                        Model = pet,
+                        Rarity = rarity,
+                        Income = income,
+                        Prompt = prompt,
+                        Position = pos
+                    }
+
+                    bestDistance = distance
+                end
+            end
+        end
+    end
+
+    return best
+end
+
+--========================================================
+-- AUTO COLLECT
+--========================================================
+
+local function CollectOne(drop)
+    if not drop or not drop.Model or not drop.Model.Parent then
+        return false
+    end
+
+    local root = GetRoot()
+    if not root then return false end
+
+    local pet = drop.Model
+    local prompt = drop.Prompt
+
+    if not prompt or not prompt.Parent or not prompt.Enabled then
+        return false
+    end
+
+    CollectBusy = true
+
+    Log("COLLECTING: " .. pet.Name)
+
+    local pos = GetPetPosition(pet)
+    if not pos then
+        CollectBusy = false
+        return false
+    end
+
+    root.CFrame = CFrame.new(pos + Vector3.new(0, 0, 3))
+
+    task.wait(0.15)
+
+    if not pet.Parent or not prompt.Parent then
+        CollectBusy = false
+        return false
+    end
+
+    local fired = false
+
+    if typeof(fireproximityprompt) == "function" then
+        fired = pcall(function()
+            fireproximityprompt(prompt)
+        end)
+    end
+
+    if not fired then
+        Log("PICKUP PROMPT FAILED")
+    end
+
+    local startTime = os.clock()
+    local picked = false
+
+    while os.clock() - startTime < 2 do
+        if not pet.Parent then
+            picked = true
+            break
+        end
+
+        task.wait(0.03)
+    end
+
+    if picked then
+        Collected[pet] = true
+        Log("PET PICKED: " .. pet.Name)
+
+        local returnRoot = GetRoot()
+        if returnRoot then
+            returnRoot.CFrame = RETURN_POSITION
+        end
+
+        Log("RETURNED HOME")
+    else
+        Log("PICKUP NOT CONFIRMED: " .. pet.Name)
+    end
+
+    CollectBusy = false
+    return picked
+end
+
+--========================================================
+-- GUI
+--========================================================
+
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "AlexandriaSonicV6"
+GUI.ResetOnSpawn = false
+
+pcall(function()
+    GUI.Parent = game:GetService("CoreGui")
+end)
+
+if not GUI.Parent then
+    GUI.Parent = PlayerGui
+end
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(620, 390)
+Main.Position = UDim2.new(0, 15, 0.22, 0)
+Main.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
+Main.BorderSizePixel = 0
+Main.Active = true
+Main.Draggable = true
+Main.Parent = GUI
+
+local function MakeButton(text, parent, pos, size)
+    local b = Instance.new("TextButton")
+    b.Size = size
+    b.Position = pos
+    b.BackgroundColor3 = Color3.fromRGB(43, 50, 68)
+    b.TextColor3 = Color3.new(1,1,1)
+    b.Text = text
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 11
+    b.BorderSizePixel = 0
+    b.Parent = parent
+    return b
+end
+
+local function MakeLabel(text, parent, pos, size)
+    local l = Instance.new("TextLabel")
+    l.Size = size
+    l.Position = pos
+    l.BackgroundTransparency = 1
+    l.TextColor3 = Color3.new(1,1,1)
+    l.Text = text
+    l.Font = Enum.Font.GothamBold
+    l.TextSize = 11
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Parent = parent
+    return l
+end
+
+-- TITLE BAR
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -76, 0, 32)
+Title.Position = UDim2.fromOffset(8, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "ALEXANDRIA SONIC EGG V6"
+Title.TextColor3 = Color3.new(1,1,1)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 14
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Main
+
+local MinButton = MakeButton(
+    "-",
+    Main,
+    UDim2.new(1, -68, 0, 3),
+    UDim2.fromOffset(28, 26)
+)
+
+local XButton = MakeButton(
+    "X",
+    Main,
+    UDim2.new(1, -35, 0, 3),
+    UDim2.fromOffset(28, 26)
+)
+
+MinButton.BackgroundColor3 = Color3.fromRGB(55, 75, 100)
+XButton.BackgroundColor3 = Color3.fromRGB(160, 45, 55)
+
+-- LEFT: AUTO HIT
+
+local Left = Instance.new("Frame")
+Left.Position = UDim2.fromOffset(10, 42)
+Left.Size = UDim2.fromOffset(290, 338)
+Left.BackgroundColor3 = Color3.fromRGB(27, 30, 41)
+Left.BorderSizePixel = 0
+Left.Parent = Main
+
+MakeLabel("AUTO BREAK / AUTO HIT", Left,
+    UDim2.fromOffset(10, 5), UDim2.fromOffset(270, 22))
+
+local StartStopButton = MakeButton(
+    "START BREAK",
+    Left,
+    UDim2.fromOffset(10, 32),
+    UDim2.fromOffset(270, 32)
+)
+
+local ZoneButton = MakeButton(
+    "CHỌN ZONE ▼",
+    Left,
+    UDim2.fromOffset(10, 70),
+    UDim2.fromOffset(270, 32)
+)
+
+local ZoneList = Instance.new("ScrollingFrame")
+ZoneList.Position = UDim2.fromOffset(10, 106)
+ZoneList.Size = UDim2.fromOffset(270, 120)
+ZoneList.BackgroundColor3 = Color3.fromRGB(30, 33, 44)
+ZoneList.BorderSizePixel = 0
+ZoneList.ScrollBarThickness = 5
+ZoneList.Visible = false
+ZoneList.ZIndex = 5
+ZoneList.Parent = Left
+
+local ZoneLayout = Instance.new("UIListLayout")
+ZoneLayout.Padding = UDim.new(0, 3)
+ZoneLayout.Parent = ZoneList
+
+ZoneLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+    ZoneList.CanvasSize = UDim2.new(
+        0, 0, 0, ZoneLayout.AbsoluteContentSize.Y + 5
+    )
+end)
+
+local Target = MakeLabel(
+    "TARGET: NONE",
+    Left,
+    UDim2.fromOffset(10, 235),
+    UDim2.fromOffset(270, 25)
+)
+
+-- RIGHT: AUTO COLLECT
+
+local Right = Instance.new("Frame")
+Right.Position = UDim2.fromOffset(310, 42)
+Right.Size = UDim2.fromOffset(300, 338)
+Right.BackgroundColor3 = Color3.fromRGB(27, 30, 41)
+Right.BorderSizePixel = 0
+Right.Parent = Main
+
+MakeLabel("AUTO COLLECT PET - WORKSPACE.DROPS", Right,
+    UDim2.fromOffset(10, 5), UDim2.fromOffset(280, 22))
+
+local CollectButton = MakeButton(
+    "AUTO COLLECT: OFF",
+    Right,
+    UDim2.fromOffset(10, 32),
+    UDim2.fromOffset(280, 32)
+)
+
+MakeLabel("CHỌN ĐỘ HIẾM (BẤM ĐỂ BẬT/TẮT)", Right,
+    UDim2.fromOffset(10, 70), UDim2.fromOffset(280, 20))
+
+local RarityButtons = {}
+
+for i, rarity in ipairs(RarityOrder) do
+    local col = (i - 1) % 3
+    local row = math.floor((i - 1) / 3)
+
+    local b = MakeButton(
+        rarity .. ": ON",
+        Right,
+        UDim2.fromOffset(10 + col * 94, 94 + row * 30),
+        UDim2.fromOffset(88, 26)
     )
 
-    local lookPosition = Vector3.new(
-        boxCF.Position.X,
-        targetPosition.Y,
-        boxCF.Position.Z
-    )
+    RarityButtons[rarity] = b
+    b.BackgroundColor3 = Color3.fromRGB(30, 125, 85)
 
-    return pcall(function()
-        root.CFrame = CFrame.lookAt(
-            targetPosition,
-            lookPosition
-        )
+    b.MouseButton1Click:Connect(function()
+        SelectedRarities[rarity] = not SelectedRarities[rarity]
+
+        b.Text = rarity .. (SelectedRarities[rarity] and ": ON" or ": OFF")
+        b.BackgroundColor3 = SelectedRarities[rarity]
+            and Color3.fromRGB(30, 125, 85)
+            or Color3.fromRGB(75, 45, 48)
     end)
 end
 
+MakeLabel("MIN INCOME ($/s)", Right,
+    UDim2.fromOffset(10, 198), UDim2.fromOffset(120, 22))
+
+local IncomeBox = Instance.new("TextBox")
+IncomeBox.Position = UDim2.fromOffset(135, 195)
+IncomeBox.Size = UDim2.fromOffset(155, 27)
+IncomeBox.BackgroundColor3 = Color3.fromRGB(43, 50, 68)
+IncomeBox.TextColor3 = Color3.new(1,1,1)
+IncomeBox.PlaceholderText = "0 / 100K / 1M / 1B"
+IncomeBox.Text = "0"
+IncomeBox.Font = Enum.Font.Gotham
+IncomeBox.TextSize = 11
+IncomeBox.ClearTextOnFocus = false
+IncomeBox.Parent = Right
+
+local CollectStatus = MakeLabel(
+    "COLLECT: OFF",
+    Right,
+    UDim2.fromOffset(10, 230),
+    UDim2.fromOffset(280, 22)
+)
+
 --========================================================
--- WAIT FOR EGG BREAK
+-- MINIMIZE / CLOSE
 --========================================================
 
-local function WaitForEgg(egg)
-    local startTime = os.clock()
-    local lastHealthChange = os.clock()
-    local lastHealth = egg:GetAttribute("Health")
+local Minimized = false
 
-    while Running do
-        if not egg or not egg.Parent then
-            return "BROKEN"
-        end
+MinButton.MouseButton1Click:Connect(function()
+    Minimized = not Minimized
 
-        if not IsEggAlive(egg) then
-            return "BROKEN"
-        end
+    Left.Visible = not Minimized
+    Right.Visible = not Minimized
 
-        local health = egg:GetAttribute("Health")
-
-        if typeof(health) == "number" then
-            if health ~= lastHealth then
-                lastHealth = health
-                lastHealthChange = os.clock()
-            end
-        end
-
-        -- Tự trang bị lại nếu game tự đổi tool.
-        local character = GetCharacter()
-        local tool = FindPickaxe()
-
-        if tool and character and tool.Parent ~= character then
-            EquipPickaxe()
-        end
-
-        -- Nếu HP không thay đổi lâu, quét lại xem trứng còn hợp lệ không.
-        -- Không bỏ qua trứng sống ngay lập tức.
-        if os.clock() - lastHealthChange >= STALL_TIMEOUT then
-            if not IsEggAlive(egg) then
-                return "BROKEN"
-            end
-
-            -- Thử trang bị lại cuốc rồi tiếp tục chờ.
-            EquipPickaxe()
-            lastHealthChange = os.clock()
-        end
-
-        if os.clock() - startTime >= MAX_WAIT_EGG then
-            return "RECHECK"
-        end
-
-        task.wait(HEALTH_POLL)
+    if Minimized then
+        Main.Size = UDim2.fromOffset(620, 32)
+        MinButton.Text = "+"
+        ZoneList.Visible = false
+    else
+        Main.Size = UDim2.fromOffset(620, 390)
+        MinButton.Text = "-"
     end
+end)
 
-    return "STOPPED"
+--========================================================
+-- ZONE DROPDOWN
+--========================================================
+
+local ZoneObjects = {}
+
+for _, zone in ipairs(Zones:GetChildren()) do
+    if zone:FindFirstChild("Eggs") then
+        table.insert(ZoneObjects, zone)
+    end
 end
 
---========================================================
--- FARM LOOP
---========================================================
+table.sort(ZoneObjects, function(a, b)
+    return a.Name < b.Name
+end)
 
-local function FarmLoop()
-    while Running do
-        if CountSelected() == 0 then
-            Status.Text = "SELECT AT LEAST ONE ZONE"
-            task.wait(0.2)
-            continue
-        end
+for i, zone in ipairs(ZoneObjects) do
+    local button = MakeButton(
+        zone.Name,
+        ZoneList,
+        UDim2.new(),
+        UDim2.new(1, -5, 0, 27)
+    )
 
-        if not GetRoot() then
-            Status.Text = "WAITING FOR CHARACTER..."
-            task.wait(0.2)
-            continue
-        end
+    button.LayoutOrder = i
+    button.ZIndex = 6
 
-        if not EquipPickaxe() then
-            task.wait(0.2)
-            continue
-        end
-
-        local targetInfo = GetNearestEgg()
-
-        if not targetInfo then
-            Status.Text = "WAITING FOR EGGS..."
-            task.wait(NO_EGG_DELAY)
-            continue
-        end
-
-        local egg = targetInfo.Egg
-        local zone = targetInfo.Zone
-
-        if not IsEggAlive(egg) then
-            SkippedEggs[egg] = true
-            continue
-        end
-
-        CurrentEgg = egg
-
-        Status.Text = "TELEPORTING - ZONE " .. zone
-
-        if not TeleportToEgg(egg) then
-            -- Chỉ đánh dấu nếu model đã biến mất.
-            if not egg.Parent then
-                SkippedEggs[egg] = true
-            end
-
-            CurrentEgg = nil
-            task.wait(0.05)
-            continue
-        end
-
-        task.wait(0.05)
-
-        EquipPickaxe()
-
-        Status.Text = "BREAKING - ZONE " .. zone
-
-        local result = WaitForEgg(egg)
-
-        if result == "BROKEN" then
-            SkippedEggs[egg] = true
-            Status.Text = "EGG BROKEN - NEXT..."
-            task.wait(RESCAN_AFTER_BREAK)
-
-        elseif result == "RECHECK" then
-            -- Kiểm tra lại HP trước khi quyết định bỏ qua.
-            if not IsEggAlive(egg) then
-                SkippedEggs[egg] = true
-            else
-                -- Không đánh dấu bỏ qua trứng còn HP.
-                -- Đưa sang cuối danh sách để tránh kẹt ở cùng một trứng.
-                SkippedEggs[egg] = true
-            end
-        end
-
-        CurrentEgg = nil
-    end
-
-    CurrentEgg = nil
-    Status.Text = "STATUS: STOPPED"
+    button.MouseButton1Click:Connect(function()
+        SelectedZone = zone
+        ZoneButton.Text = zone.Name .. " ▼"
+        ZoneList.Visible = false
+        Log("ZONE SELECTED: " .. zone.Name)
+    end)
 end
 
+ZoneButton.MouseButton1Click:Connect(function()
+    ZoneList.Visible = not ZoneList.Visible
+end)
+
 --========================================================
--- START / STOP
+-- INCOME INPUT
 --========================================================
 
-StartButton.Activated:Connect(function()
+IncomeBox.FocusLost:Connect(function()
+    local parsed = ParseIncome(IncomeBox.Text)
+
+    if parsed then
+        MinIncome = parsed
+        CollectStatus.Text = "MIN INCOME: " .. tostring(MinIncome)
+        Log("MIN INCOME SET: " .. tostring(MinIncome))
+    else
+        IncomeBox.Text = tostring(MinIncome)
+        CollectStatus.Text = "COLLECT: OFF"
+    end
+end)
+
+--========================================================
+-- BREAK LOOP
+--========================================================
+
+local function UpdateBreakButton()
+    if Running then
+        StartStopButton.Text = "STOP BREAK"
+        StartStopButton.BackgroundColor3 = Color3.fromRGB(160, 45, 55)
+    else
+        StartStopButton.Text = "START BREAK"
+        StartStopButton.BackgroundColor3 = Color3.fromRGB(30, 125, 85)
+    end
+end
+
+local function StopFarm()
+    Running = false
+    UpdateBreakButton()
+    Log("BREAK STOPPED")
+end
+
+local function StartFarm()
     if Running then return end
 
-    if CountSelected() == 0 then
-        Status.Text = "SELECT AT LEAST ONE ZONE"
+    if not SelectedZone then
+        ZoneButton.Text = "CHỌN ZONE TRƯỚC ▼"
         return
     end
 
     Running = true
-    SkippedEggs = {}
-    CurrentEgg = nil
+    UpdateBreakButton()
 
-    Status.Text = "STATUS: FARMING"
-
-    FarmThread = task.spawn(FarmLoop)
-end)
-
-StopButton.Activated:Connect(function()
-    Running = false
-    CurrentEgg = nil
-    Status.Text = "STATUS: STOPPING..."
-end)
-
---========================================================
--- RESPAWN RECOVERY
---========================================================
-
-Player.CharacterAdded:Connect(function()
-    if Running then
-        task.wait(0.5)
-
-        if Running then
-            EquipPickaxe()
+    task.spawn(function()
+        if not EquipCrusher() then
+            Running = false
+            UpdateBreakButton()
+            return
         end
+
+        EnableAutoSwing()
+
+        local lastEgg
+
+        while Running do
+            if CollectBusy then
+                task.wait(0.15)
+                continue
+            end
+
+            local currentTool, equipped = GetCrusher()
+
+            if not currentTool then
+                task.wait(1)
+            elseif not equipped then
+                EquipCrusher()
+            end
+
+            KeepAutoSwingOn()
+
+            local egg = FindEgg()
+
+            if egg then
+                CurrentEgg = egg
+                Target.Text = "TARGET: " .. egg.Name
+
+                if egg ~= lastEgg then
+                    TeleportToEgg(egg)
+                    lastEgg = egg
+                    task.wait(0.4)
+                end
+
+                if Running and not CollectBusy
+                and egg.Parent and GetHealth(egg) > 0 then
+                    local ok, err = pcall(function()
+                        EggHit:FireServer(egg)
+                    end)
+
+                    if not ok then
+                        Log("HIT ERROR: " .. tostring(err))
+                    end
+                end
+
+                task.wait(AttackDelay)
+
+                if not egg.Parent or GetHealth(egg) <= 0 then
+                    Log("EGG BROKEN: " .. egg.Name)
+                    lastEgg = nil
+                end
+            else
+                Target.Text = "TARGET: WAITING"
+                lastEgg = nil
+                task.wait(0.8)
+            end
+        end
+
+        UpdateBreakButton()
+    end)
+end
+
+StartStopButton.MouseButton1Click:Connect(function()
+    if Running then
+        StopFarm()
+    else
+        StartFarm()
     end
 end)
 
 --========================================================
--- CLEANUP
+-- COLLECT LOOP
 --========================================================
 
-ScreenGui.Destroying:Connect(function()
-    Running = false
-    CurrentEgg = nil
+local function StartCollectLoop()
+    task.spawn(function()
+        while CollectEnabled do
+            if not CollectBusy then
+                local drop = FindDrop()
+
+                if drop then
+                    CollectStatus.Text = "COLLECT: " .. drop.Model.Name
+
+                    local ok, err = pcall(function()
+                        CollectOne(drop)
+                    end)
+
+                    if not ok then
+                        CollectBusy = false
+                        Log("COLLECT ERROR: " .. tostring(err))
+                    end
+
+                    task.wait(0.5)
+                else
+                    task.wait(0.4)
+                end
+            else
+                task.wait(0.2)
+            end
+        end
+
+        CollectBusy = false
+        CollectStatus.Text = "COLLECT: OFF"
+    end)
+end
+
+CollectButton.MouseButton1Click:Connect(function()
+    CollectEnabled = not CollectEnabled
+
+    if CollectEnabled then
+        CollectButton.Text = "AUTO COLLECT: ON"
+        CollectButton.BackgroundColor3 = Color3.fromRGB(25, 135, 80)
+        CollectStatus.Text = "COLLECT: ON"
+        Log("AUTO COLLECT ON")
+        StartCollectLoop()
+    else
+        CollectButton.Text = "AUTO COLLECT: OFF"
+        CollectButton.BackgroundColor3 = Color3.fromRGB(43, 50, 68)
+        CollectStatus.Text = "COLLECT: OFF"
+        Log("AUTO COLLECT OFF")
+    end
 end)
 
-print("ALEXANDRIA EGG TELEPORT V7 LOADED - 12 ZONES")
+--========================================================
+-- STOP ALL / CLOSE
+--========================================================
+
+local function StopAll()
+    Running = false
+    CollectEnabled = false
+    CollectBusy = false
+
+    UpdateBreakButton()
+
+    Log("ALL SYSTEMS STOPPED")
+end
+
+XButton.MouseButton1Click:Connect(function()
+    StopAll()
+    GUI:Destroy()
+end)
+
+_G.AlexSonicV6 = {
+    Stop = function()
+        StopAll()
+        pcall(function()
+            GUI:Destroy()
+        end)
+    end
+}
+
+Log("ALEXANDRIA SONIC EGG V6 LOADED")
+Log("WEAPON: ATTRIBUTE Crusher")
+Log("DROP PATH: Workspace.Drops")
+Log("ZONE COUNT: " .. #ZoneObjects)
+
+UpdateBreakButton()
