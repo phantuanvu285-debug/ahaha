@@ -1,8 +1,9 @@
 --========================================================
--- ALEXANDRIA - SWORDS VS EGGS V5 FULL
--- MULTI ZONE + AUTO FARM + AUTO SLASH + AUTO COLLECT
--- FIXED INDEX RARITIES + PICKUP PROMPT + RETURN HOME
--- RETURN HOME IMMEDIATELY + WAIT 1 SECOND AT HOME
+-- ALEXANDRIA - SWORDS VS EGGS V5.3 FULL
+-- MULTI ZONE + AUTO FARM + AUTO EQUIP BEST SWORD
+-- AUTO SLASH BACKGROUND + AUTO COLLECT
+-- AUTO LOAD + AUTO SAVE CONFIG
+-- NO HOME PAGE + NO INFORMATION + NO RESCAN
 --========================================================
 
 if _G.Alex13Teleport then
@@ -17,7 +18,9 @@ task.wait(0.2)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
@@ -53,16 +56,14 @@ local CollectingNow = false
 
 local LastActivation = 0
 local Activating = false
+local LastEquipAttempt = 0
 
 local FarmTeleportOffset = Vector3.new(0, 3, 0)
 local NoDamageTimeout = 20
 
--- AUTO COLLECT
 local MinimumIncome = 100
 local SelectedRarities = {}
 local CollectCooldown = 0.5
-
--- CHỈ CHỜ 1 GIÂY SAU KHI ĐÃ TELE VỀ NHÀ
 local HomeDepositWait = 2
 
 local HomeCFrame =
@@ -70,27 +71,149 @@ local HomeCFrame =
     * CFrame.Angles(0, 2.003158, 0)
 
 local RarityOptions = {
-    "Common",
-    "Uncommon",
-    "Rare",
-    "Epic",
-    "Legendary",
-    "Mythic",
-    "Cosmic",
-    "Secret",
-    "Demonic",
-    "Celestial",
-    "Ascendant",
-    "Transcendent",
-    "Apex",
-    "Primordial",
-    "Empyrean",
-    "Sovereign"
+    "Common", "Uncommon", "Rare", "Epic",
+    "Legendary", "Mythic", "Cosmic", "Secret",
+    "Demonic", "Celestial", "Ascendant",
+    "Transcendent", "Apex", "Primordial",
+    "Empyrean", "Sovereign"
 }
 
 for _, rarity in ipairs(RarityOptions) do
     SelectedRarities[rarity] = true
 end
+
+--========================================================
+-- AUTO LOAD / AUTO SAVE CONFIG
+--========================================================
+
+local ConfigFile = "Alexandria_SwordsVsEggs_Config.json"
+local ConfigLoaded = false
+local SaveQueued = false
+
+local function SaveConfig()
+    if typeof(writefile) ~= "function" then
+        return false
+    end
+
+    local data = {
+        Version = 1,
+
+        SelectedZones = SelectedZones,
+        SelectedRarities = SelectedRarities,
+
+        MinimumIncome = MinimumIncome,
+
+        AutoFarmEnabled = AutoFarmEnabled,
+        AutoCollectEnabled = AutoCollectEnabled,
+        AutoSlashEnabled = AutoSlashEnabled
+    }
+
+    local success, result = pcall(function()
+        local encoded = HttpService:JSONEncode(data)
+        writefile(ConfigFile, encoded)
+    end)
+
+    if not success then
+        warn("[ALEXANDRIA] Config save failed:", result)
+        return false
+    end
+
+    return true
+end
+
+local function LoadConfig()
+    if typeof(isfile) ~= "function"
+        or typeof(readfile) ~= "function" then
+
+        warn("[ALEXANDRIA] Executor does not support config loading")
+        return false
+    end
+
+    local exists = false
+
+    local checkOK, checkResult = pcall(function()
+        return isfile(ConfigFile)
+    end)
+
+    if checkOK then
+        exists = checkResult
+    end
+
+    if not exists then
+        SaveConfig()
+        return false
+    end
+
+    local success, data = pcall(function()
+        return HttpService:JSONDecode(readfile(ConfigFile))
+    end)
+
+    if not success or type(data) ~= "table" then
+        warn("[ALEXANDRIA] Config file invalid")
+        return false
+    end
+
+    -- RESTORE ZONES
+    if type(data.SelectedZones) == "table" then
+        for i = 1, 13 do
+            if data.SelectedZones[tostring(i)] ~= nil then
+                SelectedZones[i] =
+                    data.SelectedZones[tostring(i)] == true
+
+            elseif data.SelectedZones[i] ~= nil then
+                SelectedZones[i] =
+                    data.SelectedZones[i] == true
+            end
+        end
+    end
+
+    -- RESTORE RARITIES
+    if type(data.SelectedRarities) == "table" then
+        for _, rarity in ipairs(RarityOptions) do
+            if data.SelectedRarities[rarity] ~= nil then
+                SelectedRarities[rarity] =
+                    data.SelectedRarities[rarity] == true
+            end
+        end
+    end
+
+    -- RESTORE MINIMUM INCOME
+    local income = tonumber(data.MinimumIncome)
+
+    if income and income >= 0 then
+        MinimumIncome = income
+    end
+
+    -- RESTORE TOGGLES
+    AutoFarmEnabled = data.AutoFarmEnabled == true
+    AutoCollectEnabled = data.AutoCollectEnabled == true
+
+    -- AUTO SLASH ALWAYS ENABLED
+    AutoSlashEnabled = true
+
+    ConfigLoaded = true
+
+    print("[ALEXANDRIA] Config loaded successfully")
+
+    return true
+end
+
+local function RequestSaveConfig()
+    if SaveQueued then return end
+
+    SaveQueued = true
+
+    task.delay(0.5, function()
+        SaveQueued = false
+
+        if SaveConfig() then
+            print("[ALEXANDRIA] Config saved")
+        end
+    end)
+end
+
+-- LOAD CONFIG BEFORE CREATING UI
+LoadConfig()
 
 --========================================================
 -- COLORS
@@ -348,6 +471,7 @@ local startPos
 Header.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
+
         dragging = true
         dragStart = input.Position
         startPos = Main.Position
@@ -359,6 +483,7 @@ UserInputService.InputChanged:Connect(function(input)
         input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch
     ) then
+
         local delta = input.Position - dragStart
 
         Main.Position = UDim2.new(
@@ -373,6 +498,7 @@ end)
 UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
+
         dragging = false
     end
 end)
@@ -416,7 +542,6 @@ local function CreatePage(name)
     return page
 end
 
-local HomePage = CreatePage("Home")
 local FarmPage = CreatePage("Farm")
 local SettingsPage = CreatePage("Settings")
 
@@ -447,142 +572,66 @@ local function CreateNav(name, text, y)
     end)
 end
 
-CreateNav("Home", "⌂   HOME", 48)
-CreateNav("Farm", "⚔   FARM", 93)
-CreateNav("Settings", "⚙   SETTINGS", 138)
+CreateNav("Farm", "⚔   FARM", 48)
+CreateNav("Settings", "⚙   SETTINGS", 93)
 
 MakeLabel(
-    Sidebar, "ALEXANDRIA V5",
+    Sidebar, "ALEXANDRIA V5.3",
     UDim2.new(1, -16, 0, 25),
     UDim2.fromOffset(10, 190),
     9, C.Muted
 )
 
 --========================================================
--- HOME
+-- FARM UI
 --========================================================
-
-MakeLabel(
-    HomePage, "Dashboard",
-    UDim2.new(1, -10, 0, 35),
-    UDim2.fromOffset(5, 2),
-    20, C.Text
-).Font = Enum.Font.GothamBold
-
-MakeLabel(
-    HomePage, "Swords vs Eggs automation",
-    UDim2.new(1, -10, 0, 22),
-    UDim2.fromOffset(5, 34),
-    11, C.Muted
-)
-
-local HomeStatus = MakePanel(
-    HomePage, "SYSTEM STATUS",
-    UDim2.new(1, -10, 0, 145),
-    UDim2.fromOffset(5, 65)
-)
-
-local HomeFarmText = MakeLabel(
-    HomeStatus, "AUTO FARM: OFF",
-    UDim2.new(1, -25, 0, 22),
-    UDim2.fromOffset(13, 39),
-    12, C.Muted
-)
-
-local HomeSlashText = MakeLabel(
-    HomeStatus, "AUTO SLASH: WAITING",
-    UDim2.new(1, -25, 0, 22),
-    UDim2.fromOffset(13, 65),
-    12, C.Muted
-)
-
-local HomeCollectText = MakeLabel(
-    HomeStatus, "AUTO COLLECT: OFF",
-    UDim2.new(1, -25, 0, 22),
-    UDim2.fromOffset(13, 91),
-    12, C.Muted
-)
-
-local HomeTargetText = MakeLabel(
-    HomePage, "CURRENT TARGET: NONE",
-    UDim2.new(1, -10, 0, 28),
-    UDim2.fromOffset(8, 225),
-    11, C.Muted
-)
-
-local HomeZoneText = MakeLabel(
-    HomePage, "ZONES SELECTED: 13 / 13",
-    UDim2.new(1, -10, 0, 25),
-    UDim2.fromOffset(8, 255),
-    11, C.Muted
-)
-
-local HomeCollectTarget = MakeLabel(
-    HomePage, "COLLECT TARGET: NONE",
-    UDim2.new(1, -10, 0, 25),
-    UDim2.fromOffset(8, 285),
-    11, C.Muted
-)
-
---========================================================
--- FARM PAGE
---========================================================
-
-MakeLabel(
-    FarmPage, "Farm Control",
-    UDim2.new(1, -10, 0, 35),
-    UDim2.fromOffset(5, 2),
-    20, C.Text
-).Font = Enum.Font.GothamBold
 
 local FarmPanel = MakePanel(
     FarmPage, "AUTO FARM CONTROL",
-    UDim2.new(1, -10, 0, 95),
-    UDim2.fromOffset(5, 43)
+    UDim2.new(1, -10, 0, 115),
+    UDim2.fromOffset(5, 5)
 )
 
 local FarmToggle = MakeButton(
     FarmPanel, "START AUTO FARM",
-    UDim2.new(1, -24, 0, 35),
-    UDim2.fromOffset(12, 40),
+    UDim2.new(1, -24, 0, 36),
+    UDim2.fromOffset(12, 38),
     C.Green
 )
 
 local FarmInfo = MakeLabel(
-    FarmPanel,
-    "Select zones, then start farming",
-    UDim2.new(1, -24, 0, 18),
-    UDim2.fromOffset(12, 76),
+    FarmPanel, "Auto Farm is ready",
+    UDim2.new(1, -24, 0, 20),
+    UDim2.fromOffset(12, 82),
     10, C.Muted
 )
 
 local ZonePanel = MakePanel(
     FarmPage, "ZONE SELECTION",
-    UDim2.new(1, -10, 0, 135),
-    UDim2.fromOffset(5, 145)
+    UDim2.new(1, -10, 0, 145),
+    UDim2.fromOffset(5, 130)
 )
 
 local ZoneSummary = MakeLabel(
     ZonePanel, "13 / 13 ZONES SELECTED",
-    UDim2.new(1, -150, 0, 30),
+    UDim2.new(1, -24, 0, 20),
     UDim2.fromOffset(12, 35),
-    11, C.Muted
+    10, C.Muted
 )
 
 local OpenZoneList = MakeButton(
-    ZonePanel, "SELECT ZONES  ▾",
-    UDim2.new(0, 135, 0, 34),
-    UDim2.new(1, -147, 0, 34),
+    ZonePanel, "ALL ZONES SELECTED  ▾",
+    UDim2.new(1, -24, 0, 32),
+    UDim2.fromOffset(12, 58),
     C.PurpleDark
 )
 
 local TeleportSelected = MakeButton(
-    ZonePanel, "TELEPORT TO FIRST SELECTED ZONE",
-    UDim2.new(1, -24, 0, 30),
-    UDim2.fromOffset(12, 78),
+    ZonePanel, "TELEPORT TO SELECTED ZONE",
+    UDim2.new(1, -24, 0, 32),
+    UDim2.fromOffset(12, 98),
     C.Panel2
 )
-TeleportSelected.TextSize = 10
 
 --========================================================
 -- AUTO COLLECT PANEL
@@ -613,7 +662,7 @@ IncomeBox.Size = UDim2.new(1, -150, 0, 30)
 IncomeBox.Position = UDim2.new(0, 138, 0, 76)
 IncomeBox.BackgroundColor3 = C.Panel2
 IncomeBox.BorderSizePixel = 0
-IncomeBox.Text = "100"
+IncomeBox.Text = FormatIncome(MinimumIncome)
 IncomeBox.PlaceholderText = "Example: 1B/s"
 IncomeBox.TextColor3 = C.Text
 IncomeBox.PlaceholderColor3 = C.Muted
@@ -647,48 +696,6 @@ MakeLabel(
     UDim2.fromOffset(5, 2),
     20, C.Text
 ).Font = Enum.Font.GothamBold
-
-local SlashPanel = MakePanel(
-    SettingsPage, "COMBAT SETTINGS",
-    UDim2.new(1, -10, 0, 105),
-    UDim2.fromOffset(5, 48)
-)
-
-local AutoSlashButton = MakeButton(
-    SlashPanel, "AUTO SLASH: ON",
-    UDim2.new(1, -24, 0, 36),
-    UDim2.fromOffset(12, 42),
-    C.Green
-)
-
-MakeLabel(
-    SlashPanel,
-    "Automatically keep Auto Slash enabled",
-    UDim2.new(1, -24, 0, 18),
-    UDim2.fromOffset(12, 79),
-    10, C.Muted
-)
-
-local RescanButton = MakeButton(
-    SettingsPage, "RESCAN 13 ZONES",
-    UDim2.new(1, -10, 0, 38),
-    UDim2.fromOffset(5, 168),
-    C.PurpleDark
-)
-
-local SettingsInfo = MakePanel(
-    SettingsPage, "INFORMATION",
-    UDim2.new(1, -10, 0, 120),
-    UDim2.fromOffset(5, 220)
-)
-
-MakeLabel(
-    SettingsInfo,
-    "Egg folder: Workspace.SlashRuntime.Eggs\nPickup folder: Workspace.SlashRuntime.Pickups\nIncome: PetIncomeCash\nRarity: PetRarity\nPrompt: SlashPetLogicalRoot > GroundPickupPrompt > Collect",
-    UDim2.new(1, -22, 0, 82),
-    UDim2.fromOffset(12, 34),
-    10, C.Muted
-)
 
 --========================================================
 -- FLOATING DROPDOWN CREATOR
@@ -793,7 +800,7 @@ end
 -- ZONE DROPDOWN
 --========================================================
 
-local Dropdown, DropScroll, SelectAll, ClearAll, ApplyZones =
+local Dropdown, DropScroll, SelectAll, ClearAll =
     CreateFloatingDropdown("ZoneDropdown", "SELECT FARM ZONES")
 
 local ZoneRows = {}
@@ -824,7 +831,6 @@ local function UpdateZoneSummary()
     local count = CountSelectedZones()
 
     ZoneSummary.Text = count .. " / 13 ZONES SELECTED"
-    HomeZoneText.Text = "ZONES SELECTED: " .. count .. " / 13"
 
     if count == 0 then
         OpenZoneList.Text = "NO ZONES SELECTED"
@@ -871,6 +877,7 @@ for i = 1, 13 do
     row.MouseButton1Click:Connect(function()
         SelectedZones[i] = not SelectedZones[i]
         UpdateZoneRows()
+        RequestSaveConfig()
     end)
 end
 
@@ -878,14 +885,18 @@ SelectAll.MouseButton1Click:Connect(function()
     for i = 1, 13 do
         SelectedZones[i] = true
     end
+
     UpdateZoneRows()
+    RequestSaveConfig()
 end)
 
 ClearAll.MouseButton1Click:Connect(function()
     for i = 1, 13 do
         SelectedZones[i] = false
     end
+
     UpdateZoneRows()
+    RequestSaveConfig()
 end)
 
 OpenZoneList.MouseButton1Click:Connect(function()
@@ -901,10 +912,6 @@ local RarityDropdown, RarityScroll, RarityAll, RarityClear =
     CreateFloatingDropdown("RarityDropdown", "SELECT PET RARITIES")
 
 local RarityRows = {}
-
-local function RefreshRarityOptions()
-    return RarityOptions
-end
 
 local function CountSelectedRarities()
     local count = 0
@@ -945,8 +952,6 @@ local function UpdateRarityRows()
 end
 
 local function BuildRarityRows()
-    RefreshRarityOptions()
-
     for _, child in ipairs(RarityScroll:GetChildren()) do
         if child:IsA("TextButton") then
             child:Destroy()
@@ -976,6 +981,7 @@ local function BuildRarityRows()
                 not SelectedRarities[rarity]
 
             UpdateRarityRows()
+            RequestSaveConfig()
         end)
     end
 
@@ -988,6 +994,7 @@ RarityAll.MouseButton1Click:Connect(function()
     end
 
     UpdateRarityRows()
+    RequestSaveConfig()
 end)
 
 RarityClear.MouseButton1Click:Connect(function()
@@ -996,6 +1003,7 @@ RarityClear.MouseButton1Click:Connect(function()
     end
 
     UpdateRarityRows()
+    RequestSaveConfig()
 end)
 
 OpenRarityList.MouseButton1Click:Connect(function()
@@ -1010,16 +1018,11 @@ end)
 -- TELEPORT ZONE
 --========================================================
 
-local function GetCharacterRoot()
-    local char, root = GetCharacter()
-    return char, root
-end
-
 local function TeleportZone(index)
     local zone = Zones[index]
     if not zone then return false end
 
-    local char, root = GetCharacterRoot()
+    local char, root = GetCharacter()
     local pos = zone.Position
 
     local rayParams = RaycastParams.new()
@@ -1051,33 +1054,188 @@ TeleportSelected.MouseButton1Click:Connect(function()
 
     if TeleportZone(index) then
         FarmInfo.Text = "Teleported to Zone " .. index
+    else
+        FarmInfo.Text = "Zone not found!"
     end
 end)
 
 --========================================================
--- AUTO SLASH
+-- AUTO EQUIP BEST SWORD
 --========================================================
 
-local function UpdateAutoSlashUI()
-    local enabled = Player:GetAttribute("SlashAuto") == true
+local function FindDescendantByName(parent, name)
+    if not parent then return nil end
 
-    if not AutoSlashEnabled then
-        AutoSlashButton.Text = "AUTO SLASH: DISABLED"
-        AutoSlashButton.BackgroundColor3 = C.Red
-        HomeSlashText.Text = "AUTO SLASH: DISABLED"
-        HomeSlashText.TextColor3 = C.Red
-    elseif enabled then
-        AutoSlashButton.Text = "AUTO SLASH: ON"
-        AutoSlashButton.BackgroundColor3 = C.Green
-        HomeSlashText.Text = "AUTO SLASH: ON"
-        HomeSlashText.TextColor3 = C.Green
-    else
-        AutoSlashButton.Text = "AUTO SLASH: WAITING"
-        AutoSlashButton.BackgroundColor3 = C.Yellow
-        HomeSlashText.Text = "AUTO SLASH: WAITING"
-        HomeSlashText.TextColor3 = C.Yellow
-    end
+    return parent:FindFirstChild(name, true)
 end
+
+local function GetItemCatalog()
+    local catalogModule =
+        FindDescendantByName(ReplicatedStorage, "ItemCatalog")
+
+    if not catalogModule or not catalogModule:IsA("ModuleScript") then
+        return nil
+    end
+
+    local ok, catalog = pcall(require, catalogModule)
+
+    if ok and type(catalog) == "table" then
+        return catalog
+    end
+
+    return nil
+end
+
+local function GetInventorySnapshot()
+    local inventoryFolder =
+        ReplicatedStorage:FindFirstChild("SlashInventory")
+
+    local remotes = inventoryFolder
+        and inventoryFolder:FindFirstChild("Remotes")
+
+    local getSnapshot = remotes
+        and remotes:FindFirstChild("GetSnapshot")
+
+    if not getSnapshot then
+        return nil
+    end
+
+    local ok, result = pcall(function()
+        return getSnapshot:InvokeServer()
+    end)
+
+    if not ok or type(result) ~= "table" then
+        return nil
+    end
+
+    if type(result.Snapshot) == "table" then
+        return result.Snapshot
+    end
+
+    return result
+end
+
+local function GetSwordScore(item, catalog)
+    local definitionId = item.DefinitionId
+    if not definitionId then return nil end
+
+    local definition = catalog[definitionId]
+    if type(definition) ~= "table" then
+        return nil
+    end
+
+    local damage = tonumber(definition.Damage) or 0
+    local tier = tonumber(definition.Tier) or 0
+    local multiplier =
+        tonumber(definition.SkillDamageMultiplier) or 1
+
+    local score = damage * multiplier * 100000 + tier
+
+    return score, definition
+end
+
+local function AutoEquipBestSword()
+    if not AutoFarmEnabled then
+        return false
+    end
+
+    if os.clock() - LastEquipAttempt < 2 then
+        return false
+    end
+
+    LastEquipAttempt = os.clock()
+
+    local snapshot = GetInventorySnapshot()
+
+    if not snapshot then
+        FarmInfo.Text = "Equip: inventory snapshot unavailable"
+        return false
+    end
+
+    local items = snapshot.Items
+    local equipment = snapshot.Equipment
+
+    if type(items) ~= "table" then
+        FarmInfo.Text = "Equip: inventory items not found"
+        return false
+    end
+
+    local catalog = GetItemCatalog()
+
+    if not catalog then
+        FarmInfo.Text = "Equip: ItemCatalog not found"
+        return false
+    end
+
+    local bestUID = nil
+    local bestScore = -math.huge
+    local bestName = "Unknown"
+
+    for uid, item in pairs(items) do
+        if type(item) == "table" and item.Kind == "Sword" then
+            local score, definition = GetSwordScore(item, catalog)
+
+            if score and score > bestScore then
+                bestScore = score
+                bestUID = item.UID or uid
+                bestName = definition.DisplayName
+                    or item.DefinitionId
+                    or "Sword"
+            end
+        end
+    end
+
+    if not bestUID then
+        FarmInfo.Text = "Equip: no owned sword found"
+        return false
+    end
+
+    local heldUID = equipment and equipment.HeldUID
+
+    if heldUID == bestUID and GetSword() then
+        return true
+    end
+
+    local inventoryGui = PlayerGui:FindFirstChild("SlashInventory")
+    local equipRequest = inventoryGui
+        and inventoryGui:FindFirstChild("EquipRequest")
+
+    if not equipRequest then
+        FarmInfo.Text = "Equip: EquipRequest not found"
+        return false
+    end
+
+    local ok, err = pcall(function()
+        equipRequest:Fire(bestUID)
+    end)
+
+    if not ok then
+        FarmInfo.Text = "Equip failed: " .. tostring(err)
+        return false
+    end
+
+    FarmInfo.Text = "Equipping best sword: " .. tostring(bestName)
+
+    local started = os.clock()
+
+    repeat
+        task.wait(0.15)
+
+        local sword = GetSword()
+
+        if sword
+            and sword:GetAttribute("SlashItemUID") == bestUID then
+            FarmInfo.Text = "Equipped: " .. tostring(bestName)
+            return true
+        end
+    until os.clock() - started >= 3
+
+    return true
+end
+
+--========================================================
+-- AUTO SLASH - BACKGROUND ONLY
+--========================================================
 
 local function ActivateOriginalAuto()
     if not AutoSlashEnabled then return false end
@@ -1127,22 +1285,9 @@ local function ActivateOriginalAuto()
 
     task.wait(0.5)
     Activating = false
-    UpdateAutoSlashUI()
 
     return called
 end
-
-AutoSlashButton.MouseButton1Click:Connect(function()
-    AutoSlashEnabled = not AutoSlashEnabled
-
-    if AutoSlashEnabled then
-        ActivateOriginalAuto()
-    end
-
-    UpdateAutoSlashUI()
-end)
-
-Player:GetAttributeChangedSignal("SlashAuto"):Connect(UpdateAutoSlashUI)
 
 --========================================================
 -- EGG FINDER
@@ -1411,7 +1556,6 @@ local function CollectReward(reward)
         return false
     end
 
-    -- KHÓA AUTO FARM TRƯỚC KHI TELE ĐI NHẶT
     CollectingNow = true
 
     local char, root = GetCharacter()
@@ -1431,13 +1575,9 @@ local function CollectReward(reward)
         .. " | " .. FormatIncome(income)
         .. " | " .. rarity
 
-    HomeCollectTarget.Text =
-        "COLLECT TARGET: " .. CurrentCollectName
-
-    -- TELEPORT ĐẾN PICKUP
     root.CFrame = CFrame.new(pos + Vector3.new(0, 2, 3))
 
-    task.wait(0.3)
+    task.wait(0.1)
 
     local started = os.clock()
     local collected = false
@@ -1478,25 +1618,14 @@ local function CollectReward(reward)
         collected = true
     end
 
-    --====================================================
-    -- TELE VỀ NHÀ NGAY SAU KHI NHẶT
-    -- KHÔNG CHỜ Ở PICKUP
-    --====================================================
-
     CollectInfo.Text = "Returning home: " .. CurrentCollectName
 
     ReturnHome()
-
-    --====================================================
-    -- CHỈ CHỜ 1 GIÂY SAU KHI ĐÃ VỀ TỌA ĐỘ NHÀ
-    -- AUTO FARM VẪN BỊ KHÓA TRONG THỜI GIAN NÀY
-    --====================================================
 
     CollectInfo.Text = "Waiting at home..."
 
     task.wait(HomeDepositWait)
 
-    -- MỞ KHÓA AUTO FARM SAU KHI ĐÃ CHỜ Ở NHÀ
     CollectingNow = false
 
     if collected then
@@ -1509,7 +1638,6 @@ local function CollectReward(reward)
     end
 
     CurrentCollectName = "None"
-    HomeCollectTarget.Text = "COLLECT TARGET: NONE"
 
     return collected
 end
@@ -1522,13 +1650,9 @@ local function UpdateCollectUI()
     if AutoCollectEnabled then
         CollectToggle.Text = "AUTO COLLECT: ON"
         CollectToggle.BackgroundColor3 = C.Green
-        HomeCollectText.Text = "AUTO COLLECT: RUNNING"
-        HomeCollectText.TextColor3 = C.Green
     else
         CollectToggle.Text = "AUTO COLLECT: OFF"
         CollectToggle.BackgroundColor3 = C.Red
-        HomeCollectText.Text = "AUTO COLLECT: OFF"
-        HomeCollectText.TextColor3 = C.Muted
     end
 end
 
@@ -1571,10 +1695,10 @@ local function StartCollectLoop()
                     "Searching pickup | Min: "
                     .. FormatIncome(MinimumIncome)
 
-                task.wait(0.7)
+                task.wait(0.1)
             end
 
-            task.wait(0.2)
+            task.wait(0.05)
         end
 
         CollectingNow = false
@@ -1606,14 +1730,10 @@ CollectToggle.MouseButton1Click:Connect(function()
     else
         CollectInfo.Text = "Auto Collect stopped"
         _G.AlexCollectRunning = false
-
-        -- Không ngắt ngang quá trình đang tele về nhà
-        if not CollectingNow then
-            CollectingNow = false
-        end
     end
 
     UpdateCollectUI()
+    RequestSaveConfig()
 end)
 
 IncomeBox.FocusLost:Connect(function()
@@ -1623,32 +1743,28 @@ IncomeBox.FocusLost:Connect(function()
         MinimumIncome = parsed
         CollectInfo.Text =
             "Minimum: " .. FormatIncome(MinimumIncome)
+
+        RequestSaveConfig()
     else
         CollectInfo.Text = "Invalid value. Example: 1B/s"
     end
 end)
 
 --========================================================
--- FARM UI
+-- FARM UI FUNCTIONS
 --========================================================
 
 local function SetFarmStatus(text)
     FarmInfo.Text = text
-    HomeTargetText.Text =
-        "CURRENT TARGET: " .. CurrentTargetName
 end
 
 local function UpdateFarmUI()
     if AutoFarmEnabled then
         FarmToggle.Text = "STOP AUTO FARM"
         FarmToggle.BackgroundColor3 = C.Red
-        HomeFarmText.Text = "AUTO FARM: RUNNING"
-        HomeFarmText.TextColor3 = C.Green
     else
         FarmToggle.Text = "START AUTO FARM"
         FarmToggle.BackgroundColor3 = C.Green
-        HomeFarmText.Text = "AUTO FARM: OFF"
-        HomeFarmText.TextColor3 = C.Muted
     end
 end
 
@@ -1662,6 +1778,8 @@ local function StartFarmLoop()
     _G.AlexFarmRunning = true
 
     task.spawn(function()
+        local lastEquipCheck = 0
+
         while _G.AlexFarmRunning
             and AutoFarmEnabled
             and Gui.Parent do
@@ -1678,16 +1796,25 @@ local function StartFarmLoop()
                 continue
             end
 
+            if os.clock() - lastEquipCheck >= 3 then
+                lastEquipCheck = os.clock()
+                AutoEquipBestSword()
+            end
+
+            if not GetSword() then
+                AutoEquipBestSword()
+                SetFarmStatus("Waiting for sword equip...")
+                task.wait(0.5)
+                continue
+            end
+
             if not AutoSlashEnabled then
                 AutoSlashEnabled = true
-                UpdateAutoSlashUI()
             end
 
             if Player:GetAttribute("SlashAuto") ~= true then
                 ActivateOriginalAuto()
             end
-
-            -- GAME AUTO EQUIPS WEAPON WHEN ENTERING ZONE
 
             local egg = FindNearestEgg()
 
@@ -1729,6 +1856,11 @@ local function StartFarmLoop()
 
                 if not IsValidEgg(egg) then
                     break
+                end
+
+                if not GetSword() then
+                    AutoEquipBestSword()
+                    task.wait(0.3)
                 end
 
                 if Player:GetAttribute("SlashAuto") ~= true then
@@ -1794,6 +1926,10 @@ local function StartFarmLoop()
     end)
 end
 
+--========================================================
+-- FARM TOGGLE
+--========================================================
+
 FarmToggle.MouseButton1Click:Connect(function()
     AutoFarmEnabled = not AutoFarmEnabled
 
@@ -1806,34 +1942,24 @@ FarmToggle.MouseButton1Click:Connect(function()
         end
 
         AutoSlashEnabled = true
-        UpdateAutoSlashUI()
+
         UpdateFarmUI()
-        SetFarmStatus("Starting Auto Farm...")
+        SetFarmStatus("Finding best sword...")
+
+        task.spawn(function()
+            AutoEquipBestSword()
+        end)
+
         StartFarmLoop()
     else
         _G.AlexFarmRunning = false
         CurrentTargetName = "Stopped"
+
         SetFarmStatus("Auto Farm stopped")
         UpdateFarmUI()
     end
-end)
 
---========================================================
--- RESCAN
---========================================================
-
-RescanButton.MouseButton1Click:Connect(function()
-    ScanZones()
-    UpdateZoneSummary()
-    BuildRarityRows()
-
-    RescanButton.Text = "RESCAN COMPLETE"
-
-    task.delay(1.5, function()
-        if RescanButton.Parent then
-            RescanButton.Text = "RESCAN 13 ZONES"
-        end
-    end)
+    RequestSaveConfig()
 end)
 
 --========================================================
@@ -1863,6 +1989,9 @@ end)
 --========================================================
 
 Close.MouseButton1Click:Connect(function()
+    -- SAVE CONFIG BEFORE CLOSING
+    SaveConfig()
+
     AutoFarmEnabled = false
     AutoSlashEnabled = false
     AutoCollectEnabled = false
@@ -1890,7 +2019,6 @@ task.spawn(function()
             end
         end
 
-        UpdateAutoSlashUI()
         task.wait(1)
     end
 end)
@@ -1899,21 +2027,54 @@ end)
 -- INIT
 --========================================================
 
+-- RESTORE INCOME BOX
+IncomeBox.Text = FormatIncome(MinimumIncome)
+
 BuildRarityRows()
+UpdateZoneRows()
 UpdateZoneSummary()
-UpdateAutoSlashUI()
 UpdateFarmUI()
 UpdateCollectUI()
-ShowPage("Home")
+ShowPage("Farm")
+
+--========================================================
+-- AUTO RESTORE FARM / COLLECT
+--========================================================
+
+if AutoFarmEnabled then
+    if CountSelectedZones() > 0 then
+        UpdateFarmUI()
+        SetFarmStatus("Restoring Auto Farm...")
+        StartFarmLoop()
+    else
+        AutoFarmEnabled = false
+        UpdateFarmUI()
+    end
+end
+
+if AutoCollectEnabled then
+    local parsed = ParseIncome(IncomeBox.Text)
+
+    if parsed then
+        MinimumIncome = parsed
+        UpdateCollectUI()
+        StartCollectLoop()
+    else
+        AutoCollectEnabled = false
+        UpdateCollectUI()
+    end
+end
+
+-- SAVE INITIAL RESTORED STATE
+RequestSaveConfig()
 
 print("====================================")
-print("[ALEXANDRIA] V5 FULL READY")
-print("[ALEXANDRIA] MULTI ZONE SELECT READY")
-print("[ALEXANDRIA] AUTO FARM READY")
-print("[ALEXANDRIA] AUTO SLASH READY")
+print("[ALEXANDRIA] V5.3 FULL READY")
+print("[ALEXANDRIA] AUTO LOAD CONFIG READY")
+print("[ALEXANDRIA] AUTO SAVE CONFIG READY")
+print("[ALEXANDRIA] FARM UI READY")
+print("[ALEXANDRIA] AUTO EQUIP BEST SWORD READY")
+print("[ALEXANDRIA] AUTO SLASH BACKGROUND READY")
 print("[ALEXANDRIA] AUTO COLLECT READY")
-print("[ALEXANDRIA] 16 INDEX RARITIES LOADED")
-print("[ALEXANDRIA] CORRECT COLLECT PROMPT PATH")
-print("[ALEXANDRIA] RETURN HOME IMMEDIATELY")
-print("[ALEXANDRIA] WAIT 1 SECOND AT HOME")
+print("[ALEXANDRIA] CONFIG FILE: " .. ConfigFile)
 print("====================================")
