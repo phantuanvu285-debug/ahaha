@@ -2,6 +2,7 @@
 -- ALEXANDRIA - SWORDS VS EGGS V5 FULL
 -- MULTI ZONE + AUTO FARM + AUTO SLASH + AUTO COLLECT
 -- FIXED INDEX RARITIES + PICKUP PROMPT + RETURN HOME
+-- RETURN HOME IMMEDIATELY + WAIT 1 SECOND AT HOME
 --========================================================
 
 if _G.Alex13Teleport then
@@ -59,7 +60,10 @@ local NoDamageTimeout = 20
 -- AUTO COLLECT
 local MinimumIncome = 100
 local SelectedRarities = {}
-local CollectCooldown = 0.8
+local CollectCooldown = 0.5
+
+-- CHỈ CHỜ 1 GIÂY SAU KHI ĐÃ TELE VỀ NHÀ
+local HomeDepositWait = 1
 
 local HomeCFrame =
     CFrame.new(-65.666924, 3.5, -1.912791)
@@ -890,7 +894,7 @@ OpenZoneList.MouseButton1Click:Connect(function()
 end)
 
 --========================================================
--- RARITY DROPDOWN - INDEX VERIFIED OPTIONS
+-- RARITY DROPDOWN
 --========================================================
 
 local RarityDropdown, RarityScroll, RarityAll, RarityClear =
@@ -899,8 +903,6 @@ local RarityDropdown, RarityScroll, RarityAll, RarityClear =
 local RarityRows = {}
 
 local function RefreshRarityOptions()
-    -- Static verified options from Index / ApprovedPetPolicy.
-    -- Do not depend on currently spawned pickups.
     return RarityOptions
 end
 
@@ -1244,7 +1246,7 @@ local function TeleportToEgg(egg)
 end
 
 --========================================================
--- AUTO COLLECT FINDER - FIXED PROMPT PATH
+-- AUTO COLLECT FINDER
 --========================================================
 
 local function GetPickupFolder()
@@ -1409,9 +1411,10 @@ local function CollectReward(reward)
         return false
     end
 
-    local char, root = GetCharacter()
-
+    -- KHÓA AUTO FARM TRƯỚC KHI TELE ĐI NHẶT
     CollectingNow = true
+
+    local char, root = GetCharacter()
 
     CurrentCollectName = GetRewardName(reward)
 
@@ -1431,7 +1434,7 @@ local function CollectReward(reward)
     HomeCollectTarget.Text =
         "COLLECT TARGET: " .. CurrentCollectName
 
-    -- TELEPORT TO PICKUP
+    -- TELEPORT ĐẾN PICKUP
     root.CFrame = CFrame.new(pos + Vector3.new(0, 2, 3))
 
     task.wait(0.3)
@@ -1475,9 +1478,25 @@ local function CollectReward(reward)
         collected = true
     end
 
-    -- ALWAYS RETURN HOME AFTER ATTEMPT
+    --====================================================
+    -- TELE VỀ NHÀ NGAY SAU KHI NHẶT
+    -- KHÔNG CHỜ Ở PICKUP
+    --====================================================
+
+    CollectInfo.Text = "Returning home: " .. CurrentCollectName
+
     ReturnHome()
 
+    --====================================================
+    -- CHỈ CHỜ 1 GIÂY SAU KHI ĐÃ VỀ TỌA ĐỘ NHÀ
+    -- AUTO FARM VẪN BỊ KHÓA TRONG THỜI GIAN NÀY
+    --====================================================
+
+    CollectInfo.Text = "Waiting at home..."
+
+    task.wait(HomeDepositWait)
+
+    -- MỞ KHÓA AUTO FARM SAU KHI ĐÃ CHỜ Ở NHÀ
     CollectingNow = false
 
     if collected then
@@ -1587,7 +1606,11 @@ CollectToggle.MouseButton1Click:Connect(function()
     else
         CollectInfo.Text = "Auto Collect stopped"
         _G.AlexCollectRunning = false
-        CollectingNow = false
+
+        -- Không ngắt ngang quá trình đang tele về nhà
+        if not CollectingNow then
+            CollectingNow = false
+        end
     end
 
     UpdateCollectUI()
@@ -1891,5 +1914,6 @@ print("[ALEXANDRIA] AUTO SLASH READY")
 print("[ALEXANDRIA] AUTO COLLECT READY")
 print("[ALEXANDRIA] 16 INDEX RARITIES LOADED")
 print("[ALEXANDRIA] CORRECT COLLECT PROMPT PATH")
-print("[ALEXANDRIA] RETURN HOME ENABLED")
+print("[ALEXANDRIA] RETURN HOME IMMEDIATELY")
+print("[ALEXANDRIA] WAIT 1 SECOND AT HOME")
 print("====================================")
