@@ -1,3 +1,4 @@
+Xem
 --========================================================
 -- ALEXANDRIA - SWORDS VS EGGS V5.3 FULL
 -- MULTI ZONE + AUTO FARM + AUTO EQUIP BEST SWORD
@@ -515,13 +516,6 @@ Sidebar.BorderSizePixel = 0
 Sidebar.Parent = Main
 Corner(Sidebar, 9)
 
-MakeLabel(
-    Sidebar, "NAVIGATION",
-    UDim2.new(1, -20, 0, 25),
-    UDim2.fromOffset(12, 12),
-    10, C.Muted
-)
-
 local Content = Instance.new("Frame")
 Content.Size = UDim2.new(1, -170, 1, -63)
 Content.Position = UDim2.fromOffset(160, 53)
@@ -583,12 +577,12 @@ MakeLabel(
 )
 
 --========================================================
--- FARM UI
+-- FARM UI + ZONE SELECTION
 --========================================================
 
 local FarmPanel = MakePanel(
     FarmPage, "AUTO FARM CONTROL",
-    UDim2.new(1, -10, 0, 115),
+    UDim2.new(1, -10, 0, 270),
     UDim2.fromOffset(5, 5)
 )
 
@@ -606,31 +600,18 @@ local FarmInfo = MakeLabel(
     10, C.Muted
 )
 
-local ZonePanel = MakePanel(
-    FarmPage, "ZONE SELECTION",
-    UDim2.new(1, -10, 0, 145),
-    UDim2.fromOffset(5, 130)
-)
-
 local ZoneSummary = MakeLabel(
-    ZonePanel, "13 / 13 ZONES SELECTED",
+    FarmPanel, "13 / 13 ZONES SELECTED",
     UDim2.new(1, -24, 0, 20),
-    UDim2.fromOffset(12, 35),
+    UDim2.fromOffset(12, 120),
     10, C.Muted
 )
 
 local OpenZoneList = MakeButton(
-    ZonePanel, "ALL ZONES SELECTED  ▾",
-    UDim2.new(1, -24, 0, 32),
-    UDim2.fromOffset(12, 58),
+    FarmPanel, "ALL ZONES SELECTED  ▾",
+    UDim2.new(1, -24, 0, 36),
+    UDim2.fromOffset(12, 148),
     C.PurpleDark
-)
-
-local TeleportSelected = MakeButton(
-    ZonePanel, "TELEPORT TO SELECTED ZONE",
-    UDim2.new(1, -24, 0, 32),
-    UDim2.fromOffset(12, 98),
-    C.Panel2
 )
 
 --========================================================
@@ -755,7 +736,7 @@ local function CreateFloatingDropdown(name, title)
     clear.ZIndex = 51
 
     local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, -20, 1, -125)
+    scroll.Size = UDim2.new(1, -20, 1, -90)
     scroll.Position = UDim2.fromOffset(10, 80)
     scroll.BackgroundColor3 = C.Panel
     scroll.BorderSizePixel = 0
@@ -777,23 +758,11 @@ local function CreateFloatingDropdown(name, title)
         )
     end)
 
-    local done = MakeButton(
-        frame, "DONE",
-        UDim2.new(1, -20, 0, 32),
-        UDim2.new(0, 10, 1, -40),
-        C.PurpleDark
-    )
-    done.ZIndex = 51
-
     close.MouseButton1Click:Connect(function()
         frame.Visible = false
     end)
 
-    done.MouseButton1Click:Connect(function()
-        frame.Visible = false
-    end)
-
-    return frame, scroll, all, clear, done
+    return frame, scroll, all, clear
 end
 
 --========================================================
@@ -1011,51 +980,6 @@ OpenRarityList.MouseButton1Click:Connect(function()
 
     if RarityDropdown.Visible then
         BuildRarityRows()
-    end
-end)
-
---========================================================
--- TELEPORT ZONE
---========================================================
-
-local function TeleportZone(index)
-    local zone = Zones[index]
-    if not zone then return false end
-
-    local char, root = GetCharacter()
-    local pos = zone.Position
-
-    local rayParams = RaycastParams.new()
-    rayParams.FilterType = Enum.RaycastFilterType.Exclude
-    rayParams.FilterDescendantsInstances = {char}
-
-    local result = Workspace:Raycast(
-        Vector3.new(pos.X, pos.Y + 150, pos.Z),
-        Vector3.new(0, -500, 0),
-        rayParams
-    )
-
-    local targetY = result
-        and result.Position.Y + 5
-        or pos.Y + 8
-
-    root.CFrame = CFrame.new(pos.X, targetY, pos.Z)
-
-    return true
-end
-
-TeleportSelected.MouseButton1Click:Connect(function()
-    local index = GetFirstSelectedZone()
-
-    if not index then
-        FarmInfo.Text = "Select at least one zone first!"
-        return
-    end
-
-    if TeleportZone(index) then
-        FarmInfo.Text = "Teleported to Zone " .. index
-    else
-        FarmInfo.Text = "Zone not found!"
     end
 end)
 
