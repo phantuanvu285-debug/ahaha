@@ -1,6 +1,7 @@
 --========================================================
--- ALEXANDRIA - SWORDS VS EGGS V4 FULL
+-- ALEXANDRIA - SWORDS VS EGGS V5 FULL
 -- MULTI ZONE + AUTO FARM + AUTO SLASH + AUTO COLLECT
+-- FIXED INDEX RARITIES + PICKUP PROMPT + RETURN HOME
 --========================================================
 
 if _G.Alex13Teleport then
@@ -55,11 +56,37 @@ local Activating = false
 local FarmTeleportOffset = Vector3.new(0, 3, 0)
 local NoDamageTimeout = 20
 
--- Auto Collect
+-- AUTO COLLECT
 local MinimumIncome = 100
 local SelectedRarities = {}
-local RarityOptions = {}
 local CollectCooldown = 0.8
+
+local HomeCFrame =
+    CFrame.new(-65.666924, 3.5, -1.912791)
+    * CFrame.Angles(0, 2.003158, 0)
+
+local RarityOptions = {
+    "Common",
+    "Uncommon",
+    "Rare",
+    "Epic",
+    "Legendary",
+    "Mythic",
+    "Cosmic",
+    "Secret",
+    "Demonic",
+    "Celestial",
+    "Ascendant",
+    "Transcendent",
+    "Apex",
+    "Primordial",
+    "Empyrean",
+    "Sovereign"
+}
+
+for _, rarity in ipairs(RarityOptions) do
+    SelectedRarities[rarity] = true
+end
 
 --========================================================
 -- COLORS
@@ -158,7 +185,9 @@ local function ParseIncome(value)
     local number = tonumber(s:match("[%d%.]+"))
     if not number then return nil end
 
-    local suffix = s:match("[KMBT]") or s:match("QA") or s:match("QI")
+    local suffix = s:match("QA")
+        or s:match("QI")
+        or s:match("[KMBT]")
 
     local multipliers = {
         K = 1e3,
@@ -419,7 +448,7 @@ CreateNav("Farm", "⚔   FARM", 93)
 CreateNav("Settings", "⚙   SETTINGS", 138)
 
 MakeLabel(
-    Sidebar, "ALEXANDRIA V4",
+    Sidebar, "ALEXANDRIA V5",
     UDim2.new(1, -16, 0, 25),
     UDim2.fromOffset(10, 190),
     9, C.Muted
@@ -651,9 +680,9 @@ local SettingsInfo = MakePanel(
 
 MakeLabel(
     SettingsInfo,
-    "Egg folder: Workspace.SlashRuntime.Eggs\nPickup folder: Workspace.SlashRuntime.Pickups\nIncome attribute: PetIncomeCash\nRarity attribute: PetRarity",
-    UDim2.new(1, -22, 0, 78),
-    UDim2.fromOffset(12, 36),
+    "Egg folder: Workspace.SlashRuntime.Eggs\nPickup folder: Workspace.SlashRuntime.Pickups\nIncome: PetIncomeCash\nRarity: PetRarity\nPrompt: SlashPetLogicalRoot > GroundPickupPrompt > Collect",
+    UDim2.new(1, -22, 0, 82),
+    UDim2.fromOffset(12, 34),
     10, C.Muted
 )
 
@@ -861,8 +890,7 @@ OpenZoneList.MouseButton1Click:Connect(function()
 end)
 
 --========================================================
--- RARITY DROPDOWN
--- Rarity options are discovered from live pickup attributes.
+-- RARITY DROPDOWN - INDEX VERIFIED OPTIONS
 --========================================================
 
 local RarityDropdown, RarityScroll, RarityAll, RarityClear =
@@ -870,40 +898,10 @@ local RarityDropdown, RarityScroll, RarityAll, RarityClear =
 
 local RarityRows = {}
 
-local function GetPickupFolder()
-    local runtime = Workspace:FindFirstChild("SlashRuntime")
-    return runtime and runtime:FindFirstChild("Pickups")
-end
-
 local function RefreshRarityOptions()
-    local found = {}
-
-    local folder = GetPickupFolder()
-    if folder then
-        for _, reward in ipairs(folder:GetChildren()) do
-            local rarity = reward:GetAttribute("PetRarity")
-
-            if rarity ~= nil then
-                found[tostring(rarity)] = true
-            end
-        end
-    end
-
-    for rarity in pairs(found) do
-        if SelectedRarities[rarity] == nil then
-            SelectedRarities[rarity] = true
-        end
-    end
-
-    local list = {}
-
-    for rarity in pairs(found) do
-        table.insert(list, rarity)
-    end
-
-    table.sort(list)
-
-    RarityOptions = list
+    -- Static verified options from Index / ApprovedPetPolicy.
+    -- Do not depend on currently spawned pickups.
+    return RarityOptions
 end
 
 local function CountSelectedRarities()
@@ -922,12 +920,11 @@ local function UpdateRaritySummary()
     local total = #RarityOptions
     local selected = CountSelectedRarities()
 
-    if total == 0 then
-        OpenRarityList.Text = "NO RARITY FOUND"
-    elseif selected == total then
+    if selected == total then
         OpenRarityList.Text = "ALL RARITIES SELECTED  ▾"
     else
-        OpenRarityList.Text = "RARITIES: " .. selected .. "/" .. total .. "  ▾"
+        OpenRarityList.Text =
+            "RARITIES: " .. selected .. "/" .. total .. "  ▾"
     end
 end
 
@@ -973,7 +970,9 @@ local function BuildRarityRows()
         RarityRows[rarity] = row
 
         row.MouseButton1Click:Connect(function()
-            SelectedRarities[rarity] = not SelectedRarities[rarity]
+            SelectedRarities[rarity] =
+                not SelectedRarities[rarity]
+
             UpdateRarityRows()
         end)
     end
@@ -982,8 +981,6 @@ local function BuildRarityRows()
 end
 
 RarityAll.MouseButton1Click:Connect(function()
-    BuildRarityRows()
-
     for _, rarity in ipairs(RarityOptions) do
         SelectedRarities[rarity] = true
     end
@@ -1247,14 +1244,28 @@ local function TeleportToEgg(egg)
 end
 
 --========================================================
--- AUTO COLLECT FINDER
+-- AUTO COLLECT FINDER - FIXED PROMPT PATH
 --========================================================
 
+local function GetPickupFolder()
+    local runtime = Workspace:FindFirstChild("SlashRuntime")
+    return runtime and runtime:FindFirstChild("Pickups")
+end
+
 local function GetPrompt(reward)
-    local logicalRoot = reward:FindFirstChild("SlashPetLogicalRoot")
+    if not reward then return nil end
+
+    local logicalRoot =
+        reward:FindFirstChild("SlashPetLogicalRoot")
+
     if not logicalRoot then return nil end
 
-    local prompt = logicalRoot:FindFirstChild("GroundPickupPrompt")
+    local attachment =
+        logicalRoot:FindFirstChild("GroundPickupPrompt")
+
+    if not attachment then return nil end
+
+    local prompt = attachment:FindFirstChild("Collect")
 
     if prompt and prompt:IsA("ProximityPrompt") then
         return prompt
@@ -1292,20 +1303,33 @@ local function IsValidReward(reward)
         return false
     end
 
-    local income = tonumber(reward:GetAttribute("PetIncomeCash"))
+    local income = tonumber(
+        reward:GetAttribute("PetIncomeCash")
+    )
+
     if not income or income < MinimumIncome then
         return false
     end
 
-    local rarity = tostring(reward:GetAttribute("PetRarity") or "")
+    local rarity = tostring(
+        reward:GetAttribute("PetRarity") or ""
+    )
 
-    if rarity == "" or SelectedRarities[rarity] ~= true then
+    if rarity == "" then
+        return false
+    end
+
+    if SelectedRarities[rarity] ~= true then
         return false
     end
 
     local prompt = GetPrompt(reward)
 
     if not prompt or not prompt.Enabled then
+        return false
+    end
+
+    if not GetPromptPosition(prompt) then
         return false
     end
 
@@ -1316,14 +1340,14 @@ local function FindBestReward()
     local folder = GetPickupFolder()
     if not folder then return nil end
 
-    RefreshRarityOptions()
-
     local best = nil
     local bestIncome = -math.huge
 
     for _, reward in ipairs(folder:GetChildren()) do
         if IsValidReward(reward) then
-            local income = tonumber(reward:GetAttribute("PetIncomeCash")) or 0
+            local income = tonumber(
+                reward:GetAttribute("PetIncomeCash")
+            ) or 0
 
             if income > bestIncome then
                 bestIncome = income
@@ -1343,8 +1367,37 @@ local function GetRewardName(reward)
     )
 end
 
+--========================================================
+-- RETURN HOME
+--========================================================
+
+local function ReturnHome()
+    local ok, err = pcall(function()
+        local char, root = GetCharacter()
+
+        if root and root.Parent then
+            root.CFrame = HomeCFrame
+        end
+    end)
+
+    if not ok then
+        warn("[ALEXANDRIA] Return home failed:", err)
+    end
+
+    return ok
+end
+
+--========================================================
+-- COLLECT REWARD
+--========================================================
+
 local function CollectReward(reward)
     if not IsValidReward(reward) then
+        return false
+    end
+
+    if typeof(fireproximityprompt) ~= "function" then
+        CollectInfo.Text = "fireproximityprompt unavailable"
         return false
     end
 
@@ -1352,6 +1405,7 @@ local function CollectReward(reward)
     local pos = GetPromptPosition(prompt)
 
     if not prompt or not pos then
+        CollectInfo.Text = "Collect prompt not found"
         return false
     end
 
@@ -1361,8 +1415,13 @@ local function CollectReward(reward)
 
     CurrentCollectName = GetRewardName(reward)
 
-    local income = tonumber(reward:GetAttribute("PetIncomeCash")) or 0
-    local rarity = tostring(reward:GetAttribute("PetRarity") or "?")
+    local income = tonumber(
+        reward:GetAttribute("PetIncomeCash")
+    ) or 0
+
+    local rarity = tostring(
+        reward:GetAttribute("PetRarity") or "?"
+    )
 
     CollectInfo.Text =
         "Collecting: " .. CurrentCollectName
@@ -1372,43 +1431,62 @@ local function CollectReward(reward)
     HomeCollectTarget.Text =
         "COLLECT TARGET: " .. CurrentCollectName
 
-    -- Move close to the prompt.
+    -- TELEPORT TO PICKUP
     root.CFrame = CFrame.new(pos + Vector3.new(0, 2, 3))
 
-    task.wait(0.25)
+    task.wait(0.3)
 
     local started = os.clock()
+    local collected = false
 
     while AutoCollectEnabled
         and reward.Parent
         and prompt.Parent
-        and os.clock() - started < 5 do
+        and os.clock() - started < 6 do
 
-        if not IsValidReward(reward) then
+        if not prompt.Enabled then
+            task.wait(0.2)
+
+            if not reward.Parent then
+                collected = true
+            end
+
             break
         end
 
-        local fireOK = pcall(function()
-            if typeof(fireproximityprompt) == "function" then
-                fireproximityprompt(prompt)
-            end
+        local ok, err = pcall(function()
+            fireproximityprompt(prompt)
         end)
 
-        if not fireOK then
+        if not ok then
+            CollectInfo.Text = "Prompt error: " .. tostring(err)
             break
         end
 
         task.wait(CollectCooldown)
+
+        if not reward.Parent then
+            collected = true
+            break
+        end
     end
 
-    local collected = not reward.Parent
+    if not reward.Parent then
+        collected = true
+    end
+
+    -- ALWAYS RETURN HOME AFTER ATTEMPT
+    ReturnHome()
 
     CollectingNow = false
 
     if collected then
-        CollectInfo.Text = "Collected: " .. CurrentCollectName
+        CollectInfo.Text =
+            "Collected: " .. CurrentCollectName
+            .. " | " .. FormatIncome(income)
     else
-        CollectInfo.Text = "Pickup still present - retrying..."
+        CollectInfo.Text =
+            "Not collected - retry later: " .. CurrentCollectName
     end
 
     CurrentCollectName = "None"
@@ -1435,6 +1513,8 @@ local function UpdateCollectUI()
     end
 end
 
+local FailedRewards = {}
+
 local function StartCollectLoop()
     if _G.AlexCollectRunning then return end
 
@@ -1454,7 +1534,19 @@ local function StartCollectLoop()
             local reward = FindBestReward()
 
             if reward then
-                CollectReward(reward)
+                local lastFailed = FailedRewards[reward]
+
+                if not lastFailed
+                    or os.clock() - lastFailed > 3 then
+
+                    local success = CollectReward(reward)
+
+                    if not success and reward.Parent then
+                        FailedRewards[reward] = os.clock()
+                    else
+                        FailedRewards[reward] = nil
+                    end
+                end
             else
                 CollectInfo.Text =
                     "Searching pickup | Min: "
@@ -1487,9 +1579,9 @@ CollectToggle.MouseButton1Click:Connect(function()
         MinimumIncome = parsed
         BuildRarityRows()
 
-        if #RarityOptions == 0 then
-            CollectInfo.Text = "No pickup rarity detected yet."
-        end
+        CollectInfo.Text =
+            "16 rarities loaded | Min: "
+            .. FormatIncome(MinimumIncome)
 
         StartCollectLoop()
     else
@@ -1506,7 +1598,8 @@ IncomeBox.FocusLost:Connect(function()
 
     if parsed then
         MinimumIncome = parsed
-        CollectInfo.Text = "Minimum: " .. FormatIncome(MinimumIncome)
+        CollectInfo.Text =
+            "Minimum: " .. FormatIncome(MinimumIncome)
     else
         CollectInfo.Text = "Invalid value. Example: 1B/s"
     end
@@ -1518,7 +1611,8 @@ end)
 
 local function SetFarmStatus(text)
     FarmInfo.Text = text
-    HomeTargetText.Text = "CURRENT TARGET: " .. CurrentTargetName
+    HomeTargetText.Text =
+        "CURRENT TARGET: " .. CurrentTargetName
 end
 
 local function UpdateFarmUI()
@@ -1570,8 +1664,7 @@ local function StartFarmLoop()
                 ActivateOriginalAuto()
             end
 
--- Không kiểm tra hoặc tự trang bị vũ khí.
--- Game tự động trang bị khi người chơi tới zone.
+            -- GAME AUTO EQUIPS WEAPON WHEN ENTERING ZONE
 
             local egg = FindNearestEgg()
 
@@ -1589,8 +1682,13 @@ local function StartFarmLoop()
                 continue
             end
 
-            local hp = tonumber(egg:GetAttribute("Health")) or 0
-            local maxHp = tonumber(egg:GetAttribute("MaxHealth")) or 0
+            local hp = tonumber(
+                egg:GetAttribute("Health")
+            ) or 0
+
+            local maxHp = tonumber(
+                egg:GetAttribute("MaxHealth")
+            ) or 0
 
             local lastHp = hp
             local lastDamageTime = os.clock()
@@ -1630,7 +1728,8 @@ local function StartFarmLoop()
                 local eggPos = GetEggPosition(egg)
 
                 if eggPos and not CollectingNow then
-                    local distance = (root.Position - eggPos).Magnitude
+                    local distance =
+                        (root.Position - eggPos).Magnitude
 
                     if distance > 9 then
                         root.CFrame = CFrame.new(
@@ -1653,12 +1752,14 @@ local function StartFarmLoop()
                 task.wait(0.35)
             end
 
-            if not _G.AlexFarmRunning or not AutoFarmEnabled then
+            if not _G.AlexFarmRunning
+                or not AutoFarmEnabled then
                 break
             end
 
             if not egg.Parent
                 or (tonumber(egg:GetAttribute("Health")) or 0) <= 0 then
+
                 SetFarmStatus("EGG DESTROYED - NEXT EGG")
             end
 
@@ -1747,6 +1848,8 @@ Close.MouseButton1Click:Connect(function()
     _G.AlexSlashRunning = false
     _G.AlexCollectRunning = false
 
+    CollectingNow = false
+
     _G.Alex13Teleport = nil
 
     Gui:Destroy()
@@ -1781,11 +1884,12 @@ UpdateCollectUI()
 ShowPage("Home")
 
 print("====================================")
-print("[ALEXANDRIA] V4 FULL READY")
+print("[ALEXANDRIA] V5 FULL READY")
 print("[ALEXANDRIA] MULTI ZONE SELECT READY")
 print("[ALEXANDRIA] AUTO FARM READY")
 print("[ALEXANDRIA] AUTO SLASH READY")
 print("[ALEXANDRIA] AUTO COLLECT READY")
-print("[ALEXANDRIA] PET INCOME FILTER READY")
-print("[ALEXANDRIA] PET RARITY FILTER READY")
+print("[ALEXANDRIA] 16 INDEX RARITIES LOADED")
+print("[ALEXANDRIA] CORRECT COLLECT PROMPT PATH")
+print("[ALEXANDRIA] RETURN HOME ENABLED")
 print("====================================")
