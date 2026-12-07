@@ -1456,18 +1456,14 @@ end
 local function GetPrompt(reward)
     if not reward then return nil end
 
-    local logicalRoot =
-        reward:FindFirstChild("SlashPetLogicalRoot")
-
+    -- Prompt can be nested differently between distant zones.
+    local logicalRoot = reward:FindFirstChild("SlashPetLogicalRoot", true)
     if not logicalRoot then return nil end
 
-    local attachment =
-        logicalRoot:FindFirstChild("GroundPickupPrompt")
-
+    local attachment = logicalRoot:FindFirstChild("GroundPickupPrompt", true)
     if not attachment then return nil end
 
-    local prompt = attachment:FindFirstChild("Collect")
-
+    local prompt = attachment:FindFirstChild("Collect", true)
     if prompt and prompt:IsA("ProximityPrompt") then
         return prompt
     end
@@ -1478,13 +1474,22 @@ end
 local function GetPromptPosition(prompt)
     if not prompt then return nil end
 
-    local parent = prompt.Parent
+    -- Prefer the actual ProximityPrompt adornee when available.
+    local adornee = prompt.Parent
+    if prompt.Parent and prompt.Parent:IsA("Attachment") then
+        adornee = prompt.Parent.Parent
+    end
 
+    if adornee and adornee:IsA("BasePart") then
+        return adornee.Position
+    end
+
+    -- Fallback: locate the nearest BasePart above the prompt.
+    local parent = prompt.Parent
     while parent and parent ~= Workspace do
         if parent:IsA("BasePart") then
             return parent.Position
         end
-
         parent = parent.Parent
     end
 
@@ -1496,7 +1501,9 @@ local function IsValidReward(reward)
         return false
     end
 
-    if reward:GetAttribute("RuntimeActivated") ~= true then
+    -- Some zones spawn the reward before setting RuntimeActivated.
+    -- Reject explicit false only; nil is not enough to discard a valid prompt.
+    if reward:GetAttribute("RuntimeActivated") == false then
         return false
     end
 
@@ -1504,55 +1511,51 @@ local function IsValidReward(reward)
         return false
     end
 
-    local income = tonumber(
-        reward:GetAttribute("PetIncomeCash")
-    )
-
+    local income = tonumber(reward:GetAttribute("PetIncomeCash"))
     if not income or income < MinimumIncome then
         return false
     end
 
-    local rarity = tostring(
-        reward:GetAttribute("PetRarity") or ""
-    )
-
-    if rarity == "" then
-        return false
-    end
-
-    if SelectedRarities[rarity] ~= true then
+    local rarity = tostring(reward:GetAttribute("PetRarity") or "")
+    if rarity == "" or SelectedRarities[rarity] ~= true then
         return false
     end
 
     local prompt = GetPrompt(reward)
-
     if not prompt or not prompt.Enabled then
         return false
     end
 
-    if not GetPromptPosition(prompt) then
-        return false
-    end
-
-    return true
+    return GetPromptPosition(prompt) ~= nil
 end
 
 local function FindBestReward()
     local folder = GetPickupFolder()
     if not folder then return nil end
 
+    local char, root = GetCharacter()
+    if not root then return nil end
+
+    -- Choose the closest eligible pickup, not the highest-income pickup
+    -- anywhere on the map. This prevents distant-zone targets taking priority.
     local best = nil
+    local bestDistance = math.huge
     local bestIncome = -math.huge
 
     for _, reward in ipairs(folder:GetChildren()) do
         if IsValidReward(reward) then
-            local income = tonumber(
-                reward:GetAttribute("PetIncomeCash")
-            ) or 0
+            local prompt = GetPrompt(reward)
+            local pos = GetPromptPosition(prompt)
+            if pos then
+                local distance = (root.Position - pos).Magnitude
+                local income = tonumber(reward:GetAttribute("PetIncomeCash")) or 0
 
-            if income > bestIncome then
-                bestIncome = income
-                best = reward
+                if distance < bestDistance
+                    or (math.abs(distance - bestDistance) < 0.01 and income > bestIncome) then
+                    best = reward
+                    bestDistance = distance
+                    bestIncome = income
+                end
             end
         end
     end
@@ -1629,7 +1632,7 @@ local function CollectReward(reward)
         .. " | " .. FormatIncome(income)
         .. " | " .. rarity
 
-    root.CFrame = CFrame.new(pos + Vector3.new(0, 2, 3))
+    root.CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0))
 
     task.wait(0.1)
 
