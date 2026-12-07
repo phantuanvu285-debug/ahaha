@@ -63,7 +63,7 @@ local SelectedRarities = {}
 local CollectCooldown = 0.5
 
 -- CHỈ CHỜ 1 GIÂY SAU KHI ĐÃ TELE VỀ NHÀ
-local HomeDepositWait = 1
+local HomeDepositWait = 2
 
 local HomeCFrame =
     CFrame.new(-65.666924, 3.5, -1.912791)
