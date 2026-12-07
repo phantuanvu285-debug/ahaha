@@ -10,6 +10,22 @@
 if _G.Alex13Teleport then
     pcall(function() _G.Alex13Teleport:Destroy() end)
 end
+--========================================================
+-- AUTO EXECUTE ON SERVER HOP (DELTA)
+--========================================================
+
+local AUTO_EXECUTE_URL =
+    "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/Anime"
+
+local QueueTeleport = queue_on_teleport or queueonteleport
+
+if type(QueueTeleport) == "function" then
+    pcall(function()
+        QueueTeleport(
+            'loadstring(game:HttpGet("' .. AUTO_EXECUTE_URL .. '"))()'
+        )
+    end)
+end
 
 _G.AlexSlashRunning = false
 _G.AlexFarmRunning = false
