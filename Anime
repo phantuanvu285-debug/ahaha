@@ -1,10 +1,10 @@
-Xem
 --========================================================
 -- ALEXANDRIA - SWORDS VS EGGS V5.3 FULL
 -- MULTI ZONE + AUTO FARM + AUTO EQUIP BEST SWORD
 -- AUTO SLASH BACKGROUND + AUTO COLLECT
+-- AUTO EQUIP BEST PET - EVERY 5 MINUTES
 -- AUTO LOAD + AUTO SAVE CONFIG
--- NO HOME PAGE + NO INFORMATION + NO RESCAN
+-- FIX AUTO EQUIP PET TOGGLE LOOP
 --========================================================
 
 if _G.Alex13Teleport then
@@ -14,6 +14,7 @@ end
 _G.AlexSlashRunning = false
 _G.AlexFarmRunning = false
 _G.AlexCollectRunning = false
+_G.AlexEquipPetRunning = false
 
 task.wait(0.2)
 
@@ -50,6 +51,9 @@ end
 local AutoSlashEnabled = true
 local AutoFarmEnabled = false
 local AutoCollectEnabled = false
+local AutoEquipPetEnabled = false
+
+local AutoEquipPetInterval = 100
 
 local CurrentTargetName = "None"
 local CurrentCollectName = "None"
@@ -106,7 +110,8 @@ local function SaveConfig()
 
         AutoFarmEnabled = AutoFarmEnabled,
         AutoCollectEnabled = AutoCollectEnabled,
-        AutoSlashEnabled = AutoSlashEnabled
+        AutoSlashEnabled = AutoSlashEnabled,
+        AutoEquipPetEnabled = AutoEquipPetEnabled
     }
 
     local success, result = pcall(function()
@@ -188,6 +193,7 @@ local function LoadConfig()
     -- RESTORE TOGGLES
     AutoFarmEnabled = data.AutoFarmEnabled == true
     AutoCollectEnabled = data.AutoCollectEnabled == true
+    AutoEquipPetEnabled = data.AutoEquipPetEnabled == true
 
     -- AUTO SLASH ALWAYS ENABLED
     AutoSlashEnabled = true
@@ -668,7 +674,7 @@ local CollectInfo = MakeLabel(
 )
 
 --========================================================
--- SETTINGS
+-- SETTINGS + AUTO EQUIP PET UI
 --========================================================
 
 MakeLabel(
@@ -677,6 +683,26 @@ MakeLabel(
     UDim2.fromOffset(5, 2),
     20, C.Text
 ).Font = Enum.Font.GothamBold
+
+local EquipPetPanel = MakePanel(
+    SettingsPage, "AUTO EQUIP BEST PET",
+    UDim2.new(1, -10, 0, 135),
+    UDim2.fromOffset(5, 48)
+)
+
+local EquipPetToggle = MakeButton(
+    EquipPetPanel, "AUTO EQUIP PET: OFF",
+    UDim2.new(1, -24, 0, 36),
+    UDim2.fromOffset(12, 40),
+    C.Red
+)
+
+local EquipPetInfo = MakeLabel(
+    EquipPetPanel, "Automatically equip best pets every 5 minutes",
+    UDim2.new(1, -24, 0, 25),
+    UDim2.fromOffset(12, 83),
+    10, C.Muted
+)
 
 --========================================================
 -- FLOATING DROPDOWN CREATOR
@@ -1156,6 +1182,94 @@ local function AutoEquipBestSword()
 
     return true
 end
+
+--========================================================
+-- AUTO EQUIP BEST PET
+--========================================================
+
+local function ClickEquipBestPet()
+    local hud = PlayerGui:FindFirstChild("SlashGameplayHUD")
+    local petsInventory = hud
+        and hud:FindFirstChild("PetsInventory")
+
+    local button = petsInventory
+        and petsInventory:FindFirstChild("Equip Best")
+
+    if not button then
+        return false, "Equip Best button not found"
+    end
+
+    if not button:IsA("TextButton") then
+        return false, "Equip Best is not a TextButton"
+    end
+
+    if not button.Visible or not button.Active then
+        return false, "Equip Best button is not active"
+    end
+
+    if typeof(getconnections) ~= "function" then
+        return false, "getconnections unavailable"
+    end
+
+    local ok, connections = pcall(function()
+        return getconnections(button.Activated)
+    end)
+
+    if not ok or type(connections) ~= "table" then
+        return false, "Could not read button connections"
+    end
+
+    for _, connection in ipairs(connections) do
+        if connection.Enabled and connection.Function then
+            local info
+
+            pcall(function()
+                info = debug.getinfo(connection.Function)
+            end)
+
+            if info and info.source
+                and string.find(
+                    info.source,
+                    "RightManagers",
+                    1,
+                    true
+                ) then
+
+                local called = pcall(connection.Function)
+
+                if called then
+                    return true, "Equip Best clicked"
+                end
+            end
+        end
+    end
+
+    return false, "Equip Best handler not found"
+end
+
+local function UpdateEquipPetUI()
+    if AutoEquipPetEnabled then
+        EquipPetToggle.Text = "AUTO EQUIP PET: ON"
+        EquipPetToggle.BackgroundColor3 = C.Green
+    else
+        EquipPetToggle.Text = "AUTO EQUIP PET: OFF"
+        EquipPetToggle.BackgroundColor3 = C.Red
+    end
+end
+
+EquipPetToggle.MouseButton1Click:Connect(function()
+    AutoEquipPetEnabled = not AutoEquipPetEnabled
+
+    UpdateEquipPetUI()
+
+    if AutoEquipPetEnabled then
+        EquipPetInfo.Text = "Enabled | First click in 5 minutes"
+    else
+        EquipPetInfo.Text = "Auto Equip Pet stopped"
+    end
+
+    RequestSaveConfig()
+end)
 
 --========================================================
 -- AUTO SLASH - BACKGROUND ONLY
@@ -1887,6 +2001,82 @@ FarmToggle.MouseButton1Click:Connect(function()
 end)
 
 --========================================================
+-- AUTO EQUIP PET LOOP - FIXED
+-- ONE PERMANENT LOOP, SAFE ON/OFF TOGGLE
+--========================================================
+
+local EquipPetLoopStarted = false
+
+local function StartEquipPetLoop()
+    if EquipPetLoopStarted then
+        return
+    end
+
+    EquipPetLoopStarted = true
+    _G.AlexEquipPetRunning = true
+
+    task.spawn(function()
+        local nextEquipTime = nil
+
+        while _G.AlexEquipPetRunning and Gui.Parent do
+
+            if AutoEquipPetEnabled then
+
+                -- Bắt đầu đếm mới khi vừa bật ON
+                if not nextEquipTime then
+                    nextEquipTime =
+                        os.clock() + AutoEquipPetInterval
+                end
+
+                local remaining = math.max(
+                    0,
+                    math.ceil(nextEquipTime - os.clock())
+                )
+
+                local minutes = math.floor(remaining / 60)
+                local seconds = remaining % 60
+
+                EquipPetInfo.Text = string.format(
+                    "Next equip in: %02d:%02d",
+                    minutes,
+                    seconds
+                )
+
+                -- Đủ 5 phút thì nhấn Equip Best
+                if remaining <= 0 then
+                    EquipPetInfo.Text = "Equipping best pets..."
+
+                    local success, message = ClickEquipBestPet()
+
+                    if success then
+                        EquipPetInfo.Text =
+                            "Best pets equipped | Next in 5 minutes"
+                    else
+                        EquipPetInfo.Text =
+                            "Equip failed: " .. tostring(message)
+                    end
+
+                    -- Đặt lịch lần tiếp theo
+                    nextEquipTime =
+                        os.clock() + AutoEquipPetInterval
+                end
+
+            else
+                -- OFF: hủy bộ đếm hiện tại
+                nextEquipTime = nil
+
+                EquipPetInfo.Text = "Auto Equip Pet is OFF"
+            end
+
+            task.wait(1)
+        end
+
+        EquipPetLoopStarted = false
+        _G.AlexEquipPetRunning = false
+    end)
+end
+
+--========================================================
 -- MINIMIZE
 --========================================================
 
@@ -1913,16 +2103,17 @@ end)
 --========================================================
 
 Close.MouseButton1Click:Connect(function()
-    -- SAVE CONFIG BEFORE CLOSING
     SaveConfig()
 
     AutoFarmEnabled = false
     AutoSlashEnabled = false
     AutoCollectEnabled = false
+    AutoEquipPetEnabled = false
 
     _G.AlexFarmRunning = false
     _G.AlexSlashRunning = false
     _G.AlexCollectRunning = false
+    _G.AlexEquipPetRunning = false
 
     CollectingNow = false
 
@@ -1951,7 +2142,6 @@ end)
 -- INIT
 --========================================================
 
--- RESTORE INCOME BOX
 IncomeBox.Text = FormatIncome(MinimumIncome)
 
 BuildRarityRows()
@@ -1959,6 +2149,7 @@ UpdateZoneRows()
 UpdateZoneSummary()
 UpdateFarmUI()
 UpdateCollectUI()
+UpdateEquipPetUI()
 ShowPage("Farm")
 
 --========================================================
@@ -1989,6 +2180,13 @@ if AutoCollectEnabled then
     end
 end
 
+--========================================================
+-- START AUTO EQUIP PET LOOP
+-- ALWAYS RUNNING, TOGGLE CONTROLS THE TIMER
+--========================================================
+
+StartEquipPetLoop()
+
 -- SAVE INITIAL RESTORED STATE
 RequestSaveConfig()
 
@@ -1998,6 +2196,7 @@ print("[ALEXANDRIA] AUTO LOAD CONFIG READY")
 print("[ALEXANDRIA] AUTO SAVE CONFIG READY")
 print("[ALEXANDRIA] FARM UI READY")
 print("[ALEXANDRIA] AUTO EQUIP BEST SWORD READY")
+print("[ALEXANDRIA] AUTO EQUIP BEST PET TIMER READY")
 print("[ALEXANDRIA] AUTO SLASH BACKGROUND READY")
 print("[ALEXANDRIA] AUTO COLLECT READY")
 print("[ALEXANDRIA] CONFIG FILE: " .. ConfigFile)
