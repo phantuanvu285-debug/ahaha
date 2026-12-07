@@ -85,7 +85,7 @@ local NoDamageTimeout = 20
 local MinimumIncome = 100
 local SelectedRarities = {}
 local CollectCooldown = 0.5
-local HomeDepositWait = 2
+local HomeDepositWait = 5
 
 local HomeCFrame =
     CFrame.new(-65.666924, 3.5, -1.912791)
