@@ -676,7 +676,6 @@ local BreakPanel = panel(FarmPage,"⚒  Auto Break",UDim2.fromOffset(13,128),UDi
  local BreakButton,SetBreakVisual = makeToggle(BreakPanel,"Auto Break",39)
 
 local refreshZones = multi(BreakPanel,"Zones",70,ZoneOptions,SelectedZones)
- local refreshBreakRarities = multi(BreakPanel,"Rarities",119,RarityOptions,SelectedRarities)
 
 local CollectPanel = panel(FarmPage,"♧  Collect Pets",UDim2.fromOffset(307,88),UDim2.fromOffset(283,220))
  local CollectButton,SetCollectVisual = makeToggle(CollectPanel,"Auto Collect Pets",39)
@@ -1564,7 +1563,7 @@ for _,egg in ipairs(eggsFolder:GetChildren()) do
         local rarity = egg:GetAttribute("Rarity") or egg:GetAttribute("Tier")
         local pos = getEggPos(egg)
 
-        if hp > 0 and pos and isSelected(SelectedRarities,rarity) then
+        if hp > 0 and pos and true then
             local distance = hrp and (hrp.Position-pos).Magnitude or 0
 
             if hp > bestHP
@@ -1938,7 +1937,6 @@ if success then
     updateMoneyHint()
 
     refreshZones()
-    refreshBreakRarities()
     refreshCollectRarities()
     updateAutoLoadButton()
 
