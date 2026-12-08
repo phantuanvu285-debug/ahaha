@@ -1592,21 +1592,24 @@ local function ReturnHome()
 end
 
 --========================================================
--- DROP + REPICK (SERVER REQUEST)
+-- DROP + REPICK HELPERS
 --========================================================
 
 local DropRequest = ReplicatedStorage
     :WaitForChild("SlashGameplay")
     :WaitForChild("Request")
 
-local DropRequestId = math.floor(os.clock() * 100000)
+local LastDropRequestId = 0
 
 local function SendDropRequest()
-    DropRequestId = DropRequestId + 1
+    LastDropRequestId = math.max(
+        LastDropRequestId + 1,
+        math.floor(os.clock() * 100000)
+    )
 
     local ok, err = pcall(function()
         DropRequest:FireServer({
-            RequestId = DropRequestId,
+            RequestId = LastDropRequestId,
             Operation = "Drop",
             Args = {}
         })
@@ -1619,89 +1622,84 @@ local function SendDropRequest()
     return ok
 end
 
-local function RepickDroppedPet(income, rarity, displayName, oldReward)
+local function SnapshotPickupFolder()
+    local snapshot = {}
     local folder = GetPickupFolder()
-    if not folder then return false end
 
-    local char, root = GetCharacter()
-    if not root then return false end
+    if folder then
+        for _, item in ipairs(folder:GetChildren()) do
+            snapshot[item] = true
+        end
+    end
 
-    local before = {}
+    return snapshot
+end
+
+local function FindDroppedReward(snapshot)
+    local folder = GetPickupFolder()
+    if not folder then return nil end
+
+    local _, root = GetCharacter()
+    if not root then return nil end
+
+    local best, bestDistance = nil, math.huge
+
     for _, item in ipairs(folder:GetChildren()) do
-        before[item] = true
-    end
+        if not snapshot[item] and IsValidReward(item) then
+            local prompt = GetPrompt(item)
+            local pos = GetPromptPosition(prompt)
 
-    if not SendDropRequest() then
-        return false
-    end
-
-    -- Wait only for the dropped pickup to replicate, then collect it immediately.
-    local started = os.clock()
-    local target
-
-    while AutoCollectEnabled and os.clock() - started < 2.5 do
-        local bestDistance = math.huge
-
-        for _, candidate in ipairs(folder:GetChildren()) do
-            if candidate ~= oldReward and not before[candidate] and IsValidReward(candidate) then
-                local candidateIncome = tonumber(candidate:GetAttribute("PetIncomeCash")) or 0
-                local candidateRarity = tostring(candidate:GetAttribute("PetRarity") or "")
-                local candidateName = tostring(
-                    candidate:GetAttribute("PetDisplayName")
-                    or candidate:GetAttribute("DisplayName")
-                    or ""
-                )
-
-                local samePet = math.abs(candidateIncome - income) < 0.001
-                    and candidateRarity == rarity
-                    and (displayName == "" or candidateName == "" or candidateName == displayName)
-
-                if samePet then
-                    local prompt = GetPrompt(candidate)
-                    local pos = GetPromptPosition(prompt)
-                    if prompt and pos then
-                        local distance = (root.Position - pos).Magnitude
-                        if distance < bestDistance then
-                            bestDistance = distance
-                            target = candidate
-                        end
-                    end
+            if pos then
+                local distance = (root.Position - pos).Magnitude
+                if distance < bestDistance then
+                    best = item
+                    bestDistance = distance
                 end
             end
         end
+    end
 
-        if target then break end
+    return best
+end
+
+local function RepickDroppedReward(snapshot)
+    local deadline = os.clock() + 3
+    local dropped = nil
+
+    while AutoCollectEnabled and os.clock() < deadline do
+        dropped = FindDroppedReward(snapshot)
+        if dropped then break end
         task.wait(0.05)
     end
 
-    if not target then
+    if not dropped then
+        CollectInfo.Text = "Drop sent - dropped pet not found"
         return false
     end
 
-    local prompt = GetPrompt(target)
-    if not prompt or not prompt.Enabled then
-        return false
-    end
-
+    local prompt = GetPrompt(dropped)
     local pos = GetPromptPosition(prompt)
-    if not pos then return false end
+    if not prompt or not pos then return false end
 
-    root.CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0))
+    local _, root = GetCharacter()
+    if root then
+        root.CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0))
+    end
+
     task.wait(0.05)
 
-    local pickStarted = os.clock()
-    while AutoCollectEnabled and target.Parent and prompt.Parent
-        and os.clock() - pickStarted < 2 do
-        pcall(function()
-            fireproximityprompt(prompt)
-        end)
-        task.wait(0.1)
-        if not target.Parent then
-            return true
+    local deadlinePickup = os.clock() + 2
+    while AutoCollectEnabled and dropped.Parent and prompt.Parent
+        and os.clock() < deadlinePickup do
+        if prompt.Enabled then
+            pcall(function()
+                fireproximityprompt(prompt)
+            end)
         end
+        task.wait(0.12)
     end
 
-    return not target.Parent
+    return not dropped.Parent
 end
 
 --========================================================
@@ -1725,6 +1723,8 @@ local function CollectReward(reward)
         CollectInfo.Text = "Collect prompt not found"
         return false
     end
+
+    local pickupSnapshot = SnapshotPickupFolder()
 
     CollectingNow = true
 
@@ -1791,27 +1791,30 @@ local function CollectReward(reward)
     if collected then
         CollectInfo.Text = "Returning home: " .. CurrentCollectName
         ReturnHome()
+        task.wait(0.1)
 
-        CollectInfo.Text = "Dropping + repicking: " .. CurrentCollectName
-        local displayName = tostring(
-            reward:GetAttribute("PetDisplayName")
-            or reward:GetAttribute("DisplayName")
-            or ""
-        )
+        CollectInfo.Text = "Dropping at home: " .. CurrentCollectName
+        local dropSent = SendDropRequest()
 
-        local repicked = RepickDroppedPet(income, rarity, displayName, reward)
-        collected = repicked
+        if dropSent then
+            task.wait(0.15)
+            CollectInfo.Text = "Repicking: " .. CurrentCollectName
+            local repicked = RepickDroppedReward(pickupSnapshot)
+            collected = repicked
+        else
+            collected = false
+        end
     end
 
     CollectingNow = false
 
     if collected then
         CollectInfo.Text =
-            "Collected: " .. CurrentCollectName
+            "Collected + repicked: " .. CurrentCollectName
             .. " | " .. FormatIncome(income)
     else
         CollectInfo.Text =
-            "Not collected - retry later: " .. CurrentCollectName
+            "Collect/repick failed: " .. CurrentCollectName
     end
 
     CurrentCollectName = "None"
