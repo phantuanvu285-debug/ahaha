@@ -8,7 +8,7 @@
  -- SLICE AN EGG: KATANA + BUILT-IN AUTO SLICE
  -- PRIORITY: HATCHED PET COLLECT > EQUIP BEST > AUTO SLICE
  -- NORMAL EGG: HIGHEST HP FIRST, NEAREST IF HP TIED
- -- CONFIG VERSION 12 - FULL VISUAL ANTI-LAG
+ -- CONFIG VERSION 13 - GAMEPLAY PAUSED UI HIDE
  --========================================================
 
 local Players = game:GetService("Players")
@@ -17,7 +17,7 @@ local Players = game:GetService("Players")
  local HttpService = game:GetService("HttpService")
 
 -- AUTO EXECUTE ON SERVER HOP (DELTA)
-local AUTO_EXECUTE_URL = "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/Sliceanegg"
+local AUTO_EXECUTE_URL = "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/slam%202"
 
 local QueueTeleport = queue_on_teleport or queueonteleport
 
@@ -39,7 +39,6 @@ local Running = true
  local AutoBreak = false
  local AutoCollect = false
  local AutoEquipBest = false
-local AntiLag = false
  
 local AutoCollectByMoney = false
  local MoneyThresholdText = "100B"
@@ -134,8 +133,8 @@ for i = 1,10 do
     ZoneOptions[i] = "Zone"..i
 end
 
--- TỌA ĐỘ TELEPORT CHO 2 MAP CUỐI
--- Zone7 và Zone8 giữ nguyên cơ chế lấy Slots.
+-- Zone9 và Zone10 không có Slots ổn định để tự lấy vị trí.
+-- Dùng tọa độ thực tế người chơi cung cấp; Zone7/Zone8 giữ cách lấy Slots.
 local ZoneStage = {
     Zone9 = Vector3.new(15.932763, 2.698203, 1617.536133),
     Zone10 = Vector3.new(-2.351910, 2.698203, 1922.718506),
@@ -168,11 +167,10 @@ end
 
 local function getConfig()
  return {
- Version = 12,
+ Version = 13,
  AutoBreak = AutoBreak,
  AutoCollect = AutoCollect,
  AutoEquipBest = AutoEquipBest,
- AntiLag = AntiLag,
  AutoLoadConfig = AutoLoadConfig,
  AutoCollectByMoney = AutoCollectByMoney,
  MoneyThresholdText = MoneyThresholdText,
@@ -227,7 +225,6 @@ end
 AutoBreak = data.AutoBreak == true
 AutoCollect = data.AutoCollect == true
 AutoEquipBest = data.AutoEquipBest == true
-AntiLag = data.AntiLag == true
 AutoCollectByMoney = data.AutoCollectByMoney == true
 
 if type(data.MoneyThresholdText) == "string" then
@@ -717,231 +714,71 @@ local SaveButton = button(ConfigPanel,"Save Config",UDim2.fromOffset(120,30),UDi
  local LoadButton = button(ConfigPanel,"Load Config",UDim2.fromOffset(120,30),UDim2.fromOffset(148,42))
  local AutoLoadButton = button(ConfigPanel,"Auto Load: ON",UDim2.new(1,-24,0,25),UDim2.fromOffset(12,80))
  local EquipBestButton,SetEquipBestVisual = makeToggle(ConfigPanel,"Auto Equip Best",111)
-local AntiLagButton,SetAntiLagVisual = makeToggle(ConfigPanel,"Anti-Lag (Full Visual)",140)
 
 local ConfigInfo = label(ConfigPanel,"File: AlexandriaFarm_Config.json",UDim2.new(1,-24,0,18),UDim2.fromOffset(12,178),9,Color3.fromRGB(135,135,140))
 
 --========================================================
--- ANTI-LAG (LOCAL VISUAL OPTIMIZATION)
--- Only changes client-side visual properties; never deletes
--- gameplay objects, eggs, pets, prompts, or GUI elements.
+-- HIDE "GAMEPLAY PAUSED" OVERLAY (VISUAL ONLY)
+-- Does not change gameplay state or pause-related remotes.
 --========================================================
 
-local AntiLagCache = setmetatable({}, {__mode = "k"})
-local AntiLagConnections = {}
-local AntiLagApplying = false
-local AntiLagLightingShadow = nil
-local AntiLagTerrainDecoration = nil
+local PausedGuiConnections = {}
+local HiddenPausedObjects = setmetatable({}, {__mode = "k"})
 
-local function rememberAndSet(instance, property, value)
+local function hideGameplayPaused(instance)
     if not instance or not instance.Parent then return end
-
-    local ok, original = pcall(function()
-        return instance[property]
-    end)
-    if not ok then return end
-
-    local entry = AntiLagCache[instance]
-    if not entry then
-        entry = {}
-        AntiLagCache[instance] = entry
+    if not (instance:IsA("TextLabel") or instance:IsA("TextButton") or instance:IsA("TextBox")) then
+        return
     end
 
-    if entry[property] == nil then
-        entry[property] = original
-    end
+    local text = tostring(instance.Text or ""):lower()
+    local name = tostring(instance.Name or ""):lower()
+    local matched = text:find("gameplay%s+paused") ~= nil
+        or name:find("gameplaypaused", 1, true) ~= nil
+        or name:find("gameplay_paused", 1, true) ~= nil
+    if not matched then return end
 
-    pcall(function()
-        instance[property] = value
-    end)
-end
+    -- Hide the pause message itself first.
+    pcall(function() instance.Visible = false end)
+    HiddenPausedObjects[instance] = true
 
--- Money popup detection: only hide floating money/reward UI, not normal HUD,
--- pet names, prompts, or gameplay objects.
-local MONEY_GUI_KEYWORDS = {
-    "money", "cash", "coin", "income", "profit", "earn", "reward", "currency"
-}
-
-local function containsMoneyKeyword(value)
-    local name = tostring(value or ""):lower()
-    for _, keyword in ipairs(MONEY_GUI_KEYWORDS) do
-        if name:find(keyword, 1, true) then
-            return true
-        end
-    end
-    return false
-end
-
-local function isMoneyPopupGui(gui)
-    if not gui then return false end
-
-    if containsMoneyKeyword(gui.Name) then
-        return true
-    end
-
-    local ok, descendants = pcall(function()
-        return gui:GetDescendants()
-    end)
-    if not ok then return false end
-
-    for _, child in ipairs(descendants) do
-        if containsMoneyKeyword(child.Name) then
-            return true
-        end
-
-        if child:IsA("TextLabel") or child:IsA("TextButton") or child:IsA("TextBox") then
-            local text = tostring(child.Text or ""):upper():gsub(",", "")
-            if text:find("$", 1, true)
-                or text:find("CASH", 1, true)
-                or text:find("MONEY", 1, true)
-                or text:find("COIN", 1, true)
-                or text:find("INCOME", 1, true)
-                or text:find("REWARD", 1, true)
-                or text:match("%d[%d%.]*%s*[KMBTQ][A-Z]*/S?$") then
-                return true
+    -- Hide the nearest sizeable overlay frame, but never the whole ScreenGui.
+    local current = instance.Parent
+    while current and current ~= PlayerGui do
+        if current:IsA("Frame") then
+            local size = current.AbsoluteSize
+            local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+            local looksLikeOverlay = viewport
+                and size.X >= viewport.X * 0.35
+                and size.Y >= viewport.Y * 0.20
+            if looksLikeOverlay then
+                pcall(function() current.Visible = false end)
+                HiddenPausedObjects[current] = true
+                break
             end
-        end
-    end
-
-    return false
-end
-
-local function optimizeMoneyPopup(instance)
-    if not AntiLag or not instance then return end
-
-    local current = instance
-    while current and current ~= workspace and current ~= PlayerGui do
-        if current:IsA("BillboardGui") or current:IsA("SurfaceGui") then
-            if isMoneyPopupGui(current) then
-                rememberAndSet(current, "Enabled", false)
-            end
-            return
         end
         current = current.Parent
     end
 end
 
-local function optimizeVisualInstance(instance)
-    if not AntiLag or not instance then return end
-
-    optimizeMoneyPopup(instance)
-
-    if instance:IsA("ParticleEmitter")
-        or instance:IsA("Trail")
-        or instance:IsA("Beam")
-        or instance:IsA("Fire")
-        or instance:IsA("Smoke")
-        or instance:IsA("Sparkles") then
-
-        rememberAndSet(instance, "Enabled", false)
-
-    elseif instance:IsA("PostEffect") then
-        rememberAndSet(instance, "Enabled", false)
-
-    elseif instance:IsA("PointLight")
-        or instance:IsA("SpotLight")
-        or instance:IsA("SurfaceLight") then
-
-        rememberAndSet(instance, "Enabled", false)
-
-    elseif instance:IsA("BasePart") then
-        rememberAndSet(instance, "CastShadow", false)
+local function scanGameplayPaused()
+    for _, instance in ipairs(PlayerGui:GetDescendants()) do
+        hideGameplayPaused(instance)
     end
 end
 
-local function restoreAntiLag()
-    for instance, properties in pairs(AntiLagCache) do
-        if instance and instance.Parent then
-            for property, original in pairs(properties) do
-                pcall(function()
-                    instance[property] = original
-                end)
-            end
-        end
+scanGameplayPaused()
+PausedGuiConnections.DescendantAdded = PlayerGui.DescendantAdded:Connect(function(instance)
+    task.defer(function() hideGameplayPaused(instance) end)
+end)
+
+-- Some games rebuild the overlay without a reliable DescendantAdded sequence.
+task.spawn(function()
+    while Running and Gui and Gui.Parent do
+        task.wait(2)
+        scanGameplayPaused()
     end
-
-    table.clear(AntiLagCache)
-
-    pcall(function()
-        if AntiLagLightingShadow ~= nil then
-            game:GetService("Lighting").GlobalShadows = AntiLagLightingShadow
-        end
-    end)
-
-    pcall(function()
-        if AntiLagTerrainDecoration ~= nil then
-            workspace.Terrain.Decoration = AntiLagTerrainDecoration
-        end
-    end)
-end
-
-local function applyAntiLag(enabled)
-    AntiLag = enabled == true
-    if AntiLagApplying then return end
-    AntiLagApplying = true
-
-    if AntiLag then
-        local Lighting = game:GetService("Lighting")
-
-        if AntiLagLightingShadow == nil then
-            pcall(function()
-                AntiLagLightingShadow = Lighting.GlobalShadows
-            end)
-        end
-
-        if AntiLagTerrainDecoration == nil then
-            pcall(function()
-                AntiLagTerrainDecoration = workspace.Terrain.Decoration
-            end)
-        end
-
-        pcall(function()
-            Lighting.GlobalShadows = false
-        end)
-
-        pcall(function()
-            workspace.Terrain.Decoration = false
-        end)
-
-        -- Process existing visual instances.
-        for _, instance in ipairs(workspace:GetDescendants()) do
-            optimizeVisualInstance(instance)
-        end
-
-        for _, instance in ipairs(Lighting:GetDescendants()) do
-            optimizeVisualInstance(instance)
-        end
-
-        -- Also optimize effects created while Anti-Lag is enabled.
-        if not AntiLagConnections.Workspace then
-            AntiLagConnections.Workspace = workspace.DescendantAdded:Connect(function(instance)
-                if AntiLag then optimizeVisualInstance(instance) end
-            end)
-        end
-
-        if not AntiLagConnections.Lighting then
-            AntiLagConnections.Lighting = Lighting.DescendantAdded:Connect(function(instance)
-                if AntiLag then optimizeVisualInstance(instance) end
-            end)
-        end
-
-        -- Some money popups are parented to PlayerGui instead of Workspace.
-        for _, instance in ipairs(PlayerGui:GetDescendants()) do
-            optimizeVisualInstance(instance)
-        end
-
-        if not AntiLagConnections.PlayerGui then
-            AntiLagConnections.PlayerGui = PlayerGui.DescendantAdded:Connect(function(instance)
-                if AntiLag then optimizeVisualInstance(instance) end
-            end)
-        end
-    else
-        restoreAntiLag()
-    end
-
-    AntiLagApplying = false
-end
-
+end)
 
 
 local function updateAutoLoadButton()
@@ -1935,8 +1772,6 @@ if success then
     SetCollectVisual(AutoCollect)
     SetMoneyFilterVisual(AutoCollectByMoney)
     SetEquipBestVisual(AutoEquipBest)
-    SetAntiLagVisual(AntiLag)
-    applyAntiLag(AntiLag)
 
     MoneyInput.Text = MoneyThresholdText
     updateMoneyHint()
@@ -1965,13 +1800,6 @@ AutoLoadButton.MouseButton1Click:Connect(function()
  updateAutoLoadButton()
  saveConfig()
  end)
-
-AntiLagButton.MouseButton1Click:Connect(function()
-    applyAntiLag(not AntiLag)
-    SetAntiLagVisual(AntiLag)
-    setStatus(AntiLag and "Anti-Lag Enabled" or "Anti-Lag Disabled")
-    saveConfig()
-end)
 
 
 EquipBestButton.MouseButton1Click:Connect(function()
@@ -2033,7 +1861,6 @@ AutoCollect = false
 AutoEquipBest = false
 AutoCollectByMoney = false
 EquipBestPending = false
-applyAntiLag(false)
 
 Gui:Destroy()
 
@@ -2052,8 +1879,6 @@ SetBreakVisual(AutoBreak)
  SetCollectVisual(AutoCollect)
  SetMoneyFilterVisual(AutoCollectByMoney)
  SetEquipBestVisual(AutoEquipBest)
- SetAntiLagVisual(AntiLag)
- applyAntiLag(AntiLag)
 
 MoneyInput.Text = MoneyThresholdText
  updateMoneyHint()
