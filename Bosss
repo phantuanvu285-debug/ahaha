@@ -1,6 +1,7 @@
 --========================================================
--- ALEXANDRIA AUTO BOSS - TEST V2 FULL
+-- ALEXANDRIA AUTO BOSS - TEST V2.1 FULL
 -- STANDALONE - NOT MERGED INTO V5.3
+-- AUTO LOAD CONFIG / MANUAL SAVE CONFIG
 -- AUTO EQUIP BEST SWORD BEFORE PORTAL
 -- AUTO PORTAL / AUTO ENTER DUNGEON
 -- AUTO FIND BOSS / GROUND FOLLOW BOSS
@@ -26,6 +27,7 @@ _G.AlexBossTestRunning = false
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+local HttpService = game:GetService("HttpService")
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
@@ -72,7 +74,41 @@ local Portals = {
     }
 }
 
+--========================================================
+-- CONFIG - AUTO LOAD
+--========================================================
+
+local ConfigFile = "AlexandriaAutoBossConfig.json"
 local SelectedPortal = "Heaven"
+
+local function LoadConfig()
+    if not isfile or not readfile then
+        return false
+    end
+
+    local success, data = pcall(function()
+        if not isfile(ConfigFile) then
+            return nil
+        end
+
+        return HttpService:JSONDecode(readfile(ConfigFile))
+    end)
+
+    if not success or type(data) ~= "table" then
+        return false
+    end
+
+    if type(data.SelectedPortal) == "string"
+        and Portals[data.SelectedPortal] then
+
+        SelectedPortal = data.SelectedPortal
+        return true
+    end
+
+    return false
+end
+
+local ConfigLoaded = LoadConfig()
 
 --========================================================
 -- GUI
@@ -86,8 +122,8 @@ Gui.Parent = PlayerGui
 _G.AlexBossTestGui = Gui
 
 local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(300, 290)
-Main.Position = UDim2.new(0.5, -150, 0.5, -145)
+Main.Size = UDim2.fromOffset(300, 340)
+Main.Position = UDim2.new(0.5, -150, 0.5, -170)
 Main.BackgroundColor3 = Color3.fromRGB(22, 22, 29)
 Main.BorderSizePixel = 0
 Main.Active = true
@@ -111,7 +147,7 @@ local function Label(text, y, height)
     return obj
 end
 
-Label("ALEXANDRIA AUTO BOSS TEST V2", 8, 30)
+Label("ALEXANDRIA AUTO BOSS TEST V2.1", 8, 30)
 
 local Status = Label("Status: Đang chờ", 43, 28)
 Status.TextColor3 = Color3.fromRGB(100, 220, 150)
@@ -123,7 +159,7 @@ Select.BackgroundColor3 = Color3.fromRGB(48, 48, 62)
 Select.TextColor3 = Color3.new(1, 1, 1)
 Select.Font = Enum.Font.GothamBold
 Select.TextSize = 14
-Select.Text = "Boss: Heaven ▼"
+Select.Text = "Boss: " .. SelectedPortal .. " ▼"
 Select.Parent = Main
 
 local Menu = Instance.new("Frame")
@@ -153,6 +189,7 @@ for name in pairs(Portals) do
         SelectedPortal = name
         Select.Text = "Boss: " .. name .. " ▼"
         Menu.Visible = false
+        SetStatus("Đã chọn " .. name .. " - Nhấn SAVE CONFIG để lưu")
     end)
 end
 
@@ -180,6 +217,16 @@ Stop.Font = Enum.Font.GothamBold
 Stop.TextSize = 14
 Stop.Parent = Main
 
+local SaveButton = Instance.new("TextButton")
+SaveButton.Size = UDim2.new(1, -20, 0, 35)
+SaveButton.Position = UDim2.fromOffset(10, 292)
+SaveButton.BackgroundColor3 = Color3.fromRGB(45, 95, 155)
+SaveButton.Text = "SAVE CONFIG"
+SaveButton.TextColor3 = Color3.new(1, 1, 1)
+SaveButton.Font = Enum.Font.GothamBold
+SaveButton.TextSize = 14
+SaveButton.Parent = Main
+
 --========================================================
 -- HELPERS
 --========================================================
@@ -187,6 +234,41 @@ Stop.Parent = Main
 local function SetStatus(text)
     Status.Text = "Status: " .. text
 end
+
+--========================================================
+-- CONFIG - MANUAL SAVE
+--========================================================
+
+local function SaveConfig()
+    if not writefile then
+        SetStatus("Executor không hỗ trợ writefile")
+        return false
+    end
+
+    local data = {
+        SelectedPortal = SelectedPortal
+    }
+
+    local success, err = pcall(function()
+        writefile(
+            ConfigFile,
+            HttpService:JSONEncode(data)
+        )
+    end)
+
+    if success then
+        SetStatus("Đã lưu Config: " .. SelectedPortal)
+        return true
+    end
+
+    warn("[AlexBossTest Config]", err)
+    SetStatus("Lưu Config thất bại")
+    return false
+end
+
+SaveButton.MouseButton1Click:Connect(function()
+    SaveConfig()
+end)
 
 local function IsRunning()
     return _G.AlexBossTestRunning
@@ -515,7 +597,6 @@ local function GetGroundPosition(boss)
         return nil
     end
 
-    -- Đứng cách Boss 7 studs theo phương ngang
     local offset = boss.CFrame.RightVector * 7
 
     local targetXZ = Vector3.new(
@@ -524,7 +605,6 @@ local function GetGroundPosition(boss)
         boss.Position.Z + offset.Z
     )
 
-    -- Raycast tìm mặt đất bên dưới
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     params.FilterDescendantsInstances = {char, boss}
@@ -545,7 +625,6 @@ local function GetGroundPosition(boss)
 
     local groundY = result.Position.Y
 
-    -- Tính độ cao đứng theo Humanoid
     local standingHeight =
         humanoid.HipHeight + root.Size.Y / 2
 
@@ -569,12 +648,10 @@ local function FollowBossOnGround(boss)
 
     local groundPosition = GetGroundPosition(boss)
 
-    -- Không tìm được mặt đất thì không teleport
     if not groundPosition then
         return false
     end
 
-    -- Chỉ nhìn Boss theo phương ngang
     local lookPosition = Vector3.new(
         boss.Position.X,
         groundPosition.Y,
@@ -588,7 +665,6 @@ local function FollowBossOnGround(boss)
 
     root.CFrame = targetCFrame
 
-    -- Hạn chế đà rơi / bay sau khi dịch chuyển
     pcall(function()
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
@@ -620,7 +696,6 @@ local function PressReplayOnce()
         return false
     end
 
-    -- Chỉ kích hoạt một lần
     local ok = pcall(function()
         button:Activate()
     end)
@@ -698,14 +773,11 @@ local function FightBoss(boss)
             break
         end
 
-        -- Ghim Boss, đứng trên mặt đất
         if os.clock() - lastGroundCheck >= 0.12 then
             lastGroundCheck = os.clock()
-
             FollowBossOnGround(boss)
         end
 
-        -- Kiểm tra kiếm
         if os.clock() - lastEquip >= 5 then
             lastEquip = os.clock()
 
@@ -714,7 +786,6 @@ local function FightBoss(boss)
             end
         end
 
-        -- Skill Z
         if os.clock() - lastSkill >= 0.5 then
             lastSkill = os.clock()
 
@@ -737,8 +808,6 @@ local function WaitForReplay()
     SetStatus("Boss đã bị hạ, chờ Replay...")
 
     local started = os.clock()
-
-    -- Chờ nút Replay xuất hiện
     local button
 
     while IsRunning() and os.clock() - started < 120 do
@@ -762,12 +831,9 @@ local function WaitForReplay()
         return false
     end
 
-    -- Nhấn Replay một lần duy nhất
     SetStatus("Đang nhấn PLAY AGAIN...")
-
     PressReplayOnce()
 
-    -- Chờ giao diện Replay đóng
     local replayStarted = os.clock()
 
     repeat
@@ -786,7 +852,6 @@ local function WaitForReplay()
     end
 
     SetStatus("Replay đã xử lý, chờ trận mới...")
-
     task.wait(3)
 
     return IsRunning()
@@ -797,7 +862,6 @@ end
 --========================================================
 
 local function RunBoss()
-    -- 1. TRANG BỊ KIẾM
     SetStatus("Đang trang bị kiếm mạnh nhất...")
 
     if not EquipBestSword() then
@@ -815,17 +879,13 @@ local function RunBoss()
 
     task.wait(0.5)
 
-    -- 2. VÀO CỔNG DUY NHẤT MỘT LẦN
     local portalData = Portals[SelectedPortal]
 
     if not EnterPortal(portalData) then
         return
     end
 
-    -- 3. VÒNG LẶP BOSS
     while IsRunning() do
-
-        -- Chờ Boss của trận hiện tại
         local boss = WaitForBoss()
 
         if not IsRunning() then
@@ -837,14 +897,12 @@ local function RunBoss()
             return
         end
 
-        -- Đánh Boss
         FightBoss(boss)
 
         if not IsRunning() then
             return
         end
 
-        -- Chờ Replay
         if not WaitForReplay() then
             return
         end
@@ -853,11 +911,7 @@ local function RunBoss()
             return
         end
 
-        -- QUAN TRỌNG:
-        -- KHÔNG GỌI EnterPortal() Ở ĐÂY.
-        -- Đã ở trong Dungeon, chỉ chờ Boss mới.
         SetStatus("Đang chờ Boss trận tiếp theo...")
-
         task.wait(2)
     end
 end
@@ -896,4 +950,6 @@ Stop.MouseButton1Click:Connect(function()
     SetStatus("Đang dừng...")
 end)
 
-print("ALEXANDRIA AUTO BOSS TEST V2 LOADED")
+print("ALEXANDRIA AUTO BOSS TEST V2.1 LOADED")
+print("CONFIG LOADED:", ConfigLoaded)
+print("SELECTED PORTAL:", SelectedPortal)
