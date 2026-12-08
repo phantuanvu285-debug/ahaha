@@ -1,0 +1,899 @@
+--========================================================
+-- ALEXANDRIA AUTO BOSS - TEST V2 FULL
+-- STANDALONE - NOT MERGED INTO V5.3
+-- AUTO EQUIP BEST SWORD BEFORE PORTAL
+-- AUTO PORTAL / AUTO ENTER DUNGEON
+-- AUTO FIND BOSS / GROUND FOLLOW BOSS
+-- AUTO SKILL Z / AUTO REPLAY
+-- FIX REPLAY - NO TELEPORT BACK TO PORTAL
+-- GROUND LOCK - NO FLOATING
+-- NO AUTO SLASH / NO NORMAL ATTACK
+--========================================================
+
+if _G.AlexBossTestStop then
+    _G.AlexBossTestStop = true
+end
+
+if _G.AlexBossTestGui then
+    pcall(function()
+        _G.AlexBossTestGui:Destroy()
+    end)
+end
+
+_G.AlexBossTestStop = false
+_G.AlexBossTestRunning = false
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+--========================================================
+-- PORTALS
+--========================================================
+
+local Portals = {
+    Volcano = {
+        Object = "VolcanoBossPortal",
+        Prompt = "JoinVolcanoBoss",
+        Position = Vector3.new(-1065, 5, 76.73)
+    },
+
+    Galactic = {
+        Object = "GalacticBossPortal",
+        Prompt = "JoinGalacticBoss",
+        Position = Vector3.new(-2028, 5, 69.5)
+    },
+
+    Heaven = {
+        Object = "HeavenBossPortal",
+        Prompt = "JoinHeavenBoss",
+        Position = Vector3.new(-3250, 5, 82)
+    },
+
+    Prehistoric = {
+        Object = "PrehistoricBossPortal",
+        Prompt = "JoinPrehistoricBoss",
+        Position = Vector3.new(-4190, 5, 82)
+    },
+
+    Cyber = {
+        Object = "CyberBossPortal",
+        Prompt = "JoinCyberBoss",
+        Position = Vector3.new(-4750, 5, 77.5)
+    },
+
+    Crystal = {
+        Object = "CrystalBossPortal",
+        Prompt = "JoinCrystalBoss",
+        Position = Vector3.new(-5852, 9, 124.18)
+    }
+}
+
+local SelectedPortal = "Heaven"
+
+--========================================================
+-- GUI
+--========================================================
+
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "AlexBossTest"
+Gui.ResetOnSpawn = false
+Gui.Parent = PlayerGui
+
+_G.AlexBossTestGui = Gui
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(300, 290)
+Main.Position = UDim2.new(0.5, -150, 0.5, -145)
+Main.BackgroundColor3 = Color3.fromRGB(22, 22, 29)
+Main.BorderSizePixel = 0
+Main.Active = true
+Main.Draggable = true
+Main.Parent = Gui
+
+local Corner = Instance.new("UICorner")
+Corner.CornerRadius = UDim.new(0, 10)
+Corner.Parent = Main
+
+local function Label(text, y, height)
+    local obj = Instance.new("TextLabel")
+    obj.Size = UDim2.new(1, -20, 0, height or 28)
+    obj.Position = UDim2.fromOffset(10, y)
+    obj.BackgroundTransparency = 1
+    obj.Text = text
+    obj.TextColor3 = Color3.fromRGB(240, 240, 240)
+    obj.Font = Enum.Font.GothamBold
+    obj.TextSize = 14
+    obj.Parent = Main
+    return obj
+end
+
+Label("ALEXANDRIA AUTO BOSS TEST V2", 8, 30)
+
+local Status = Label("Status: Đang chờ", 43, 28)
+Status.TextColor3 = Color3.fromRGB(100, 220, 150)
+
+local Select = Instance.new("TextButton")
+Select.Size = UDim2.new(1, -20, 0, 36)
+Select.Position = UDim2.fromOffset(10, 80)
+Select.BackgroundColor3 = Color3.fromRGB(48, 48, 62)
+Select.TextColor3 = Color3.new(1, 1, 1)
+Select.Font = Enum.Font.GothamBold
+Select.TextSize = 14
+Select.Text = "Boss: Heaven ▼"
+Select.Parent = Main
+
+local Menu = Instance.new("Frame")
+Menu.Size = UDim2.new(1, -20, 0, 150)
+Menu.Position = UDim2.fromOffset(10, 118)
+Menu.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+Menu.Visible = false
+Menu.ZIndex = 5
+Menu.Parent = Main
+
+local MenuLayout = Instance.new("UIListLayout")
+MenuLayout.Padding = UDim.new(0, 2)
+MenuLayout.Parent = Menu
+
+for name in pairs(Portals) do
+    local Button = Instance.new("TextButton")
+    Button.Size = UDim2.new(1, 0, 0, 23)
+    Button.BackgroundColor3 = Color3.fromRGB(55, 55, 70)
+    Button.TextColor3 = Color3.new(1, 1, 1)
+    Button.Font = Enum.Font.Gotham
+    Button.TextSize = 12
+    Button.Text = name
+    Button.ZIndex = 6
+    Button.Parent = Menu
+
+    Button.MouseButton1Click:Connect(function()
+        SelectedPortal = name
+        Select.Text = "Boss: " .. name .. " ▼"
+        Menu.Visible = false
+    end)
+end
+
+Select.MouseButton1Click:Connect(function()
+    Menu.Visible = not Menu.Visible
+end)
+
+local Start = Instance.new("TextButton")
+Start.Size = UDim2.new(0.48, -5, 0, 40)
+Start.Position = UDim2.fromOffset(10, 245)
+Start.BackgroundColor3 = Color3.fromRGB(30, 130, 75)
+Start.Text = "START"
+Start.TextColor3 = Color3.new(1, 1, 1)
+Start.Font = Enum.Font.GothamBold
+Start.TextSize = 14
+Start.Parent = Main
+
+local Stop = Instance.new("TextButton")
+Stop.Size = UDim2.new(0.48, -5, 0, 40)
+Stop.Position = UDim2.new(0.52, 0, 0, 245)
+Stop.BackgroundColor3 = Color3.fromRGB(150, 45, 45)
+Stop.Text = "STOP"
+Stop.TextColor3 = Color3.new(1, 1, 1)
+Stop.Font = Enum.Font.GothamBold
+Stop.TextSize = 14
+Stop.Parent = Main
+
+--========================================================
+-- HELPERS
+--========================================================
+
+local function SetStatus(text)
+    Status.Text = "Status: " .. text
+end
+
+local function IsRunning()
+    return _G.AlexBossTestRunning
+        and not _G.AlexBossTestStop
+end
+
+local function GetCharacter()
+    return Player.Character
+end
+
+local function GetRoot()
+    local char = GetCharacter()
+    return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function Teleport(position)
+    local root = GetRoot()
+
+    if root then
+        root.CFrame = CFrame.new(position)
+        return true
+    end
+
+    return false
+end
+
+local function GetSword()
+    local char = GetCharacter()
+    if not char then return nil end
+
+    for _, obj in ipairs(char:GetChildren()) do
+        if obj:IsA("Tool")
+            and obj:GetAttribute("SlashKind") == "Sword" then
+            return obj
+        end
+    end
+
+    return nil
+end
+
+--========================================================
+-- EQUIP BEST SWORD
+--========================================================
+
+local function EquipBestSword()
+    SetStatus("Đang tìm kiếm mạnh nhất...")
+
+    local inventory = ReplicatedStorage:FindFirstChild("SlashInventory")
+
+    if not inventory then
+        SetStatus("Không tìm thấy SlashInventory")
+        return false
+    end
+
+    local remotes = inventory:FindFirstChild("Remotes")
+    local getSnapshot = remotes and remotes:FindFirstChild("GetSnapshot")
+
+    if not getSnapshot then
+        SetStatus("Thiếu GetSnapshot")
+        return false
+    end
+
+    local success, result = pcall(function()
+        return getSnapshot:InvokeServer()
+    end)
+
+    if not success or type(result) ~= "table" then
+        SetStatus("Không lấy được Inventory")
+        return false
+    end
+
+    local snapshot = result.Snapshot or result
+    local items = snapshot.Items
+    local equipment = snapshot.Equipment
+
+    if type(items) ~= "table" then
+        SetStatus("Inventory không hợp lệ")
+        return false
+    end
+
+    local catalogModule
+
+    for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+        if obj.Name == "ItemCatalog"
+            and obj:IsA("ModuleScript") then
+            catalogModule = obj
+            break
+        end
+    end
+
+    if not catalogModule then
+        SetStatus("Không tìm thấy ItemCatalog")
+        return false
+    end
+
+    local catalogOK, catalog = pcall(require, catalogModule)
+
+    if not catalogOK or type(catalog) ~= "table" then
+        SetStatus("Không đọc được ItemCatalog")
+        return false
+    end
+
+    local bestUID
+    local bestScore = -math.huge
+
+    for uid, item in pairs(items) do
+        if type(item) == "table" and item.Kind == "Sword" then
+            local definition = catalog[item.DefinitionId]
+
+            if definition then
+                local damage = tonumber(definition.Damage) or 0
+                local multiplier =
+                    tonumber(definition.SkillDamageMultiplier) or 1
+                local tier = tonumber(definition.Tier) or 0
+
+                local score =
+                    damage * multiplier * 100000 + tier
+
+                if score > bestScore then
+                    bestScore = score
+                    bestUID = item.UID or uid
+                end
+            end
+        end
+    end
+
+    if not bestUID then
+        SetStatus("Không có kiếm trong túi")
+        return false
+    end
+
+    if equipment and equipment.HeldUID == bestUID then
+        local sword = GetSword()
+
+        if sword
+            and sword:GetAttribute("SlashItemUID") == bestUID then
+            SetStatus("Đã cầm kiếm mạnh nhất")
+            return true
+        end
+    end
+
+    local gui = PlayerGui:FindFirstChild("SlashInventory")
+    local equipRequest = gui and gui:FindFirstChild("EquipRequest")
+
+    if not equipRequest then
+        SetStatus("Không tìm thấy EquipRequest")
+        return false
+    end
+
+    local fired = pcall(function()
+        equipRequest:Fire(bestUID)
+    end)
+
+    if not fired then
+        SetStatus("Không gọi được EquipRequest")
+        return false
+    end
+
+    local started = os.clock()
+
+    repeat
+        task.wait(0.1)
+
+        local sword = GetSword()
+
+        if sword
+            and sword:GetAttribute("SlashItemUID") == bestUID then
+            SetStatus("Đã cầm kiếm mạnh nhất")
+            return true
+        end
+
+    until os.clock() - started >= 3 or not IsRunning()
+
+    SetStatus("Trang bị kiếm chưa thành công")
+    return false
+end
+
+--========================================================
+-- PRESS SKILL Z
+--========================================================
+
+local function PressSkillZ()
+    local hud = PlayerGui:FindFirstChild("SlashGameplayHUD")
+    if not hud then return false end
+
+    local button = hud:FindFirstChild("SwordSkillZ", true)
+
+    if not button or not button:IsA("GuiButton") then
+        return false
+    end
+
+    local ok, connections = pcall(function()
+        return getconnections(button.Activated)
+    end)
+
+    if ok and connections then
+        for _, connection in ipairs(connections) do
+            if connection.Enabled and connection.Function then
+                local success = pcall(function()
+                    connection.Function()
+                end)
+
+                if success then
+                    return true
+                end
+            end
+        end
+    end
+
+    local activated = pcall(function()
+        button:Activate()
+    end)
+
+    return activated
+end
+
+--========================================================
+-- PORTAL
+--========================================================
+
+local function EnterPortal(portalData)
+    SetStatus("Đang đến cổng " .. SelectedPortal)
+
+    local portal = Workspace:FindFirstChild(portalData.Object)
+
+    if not portal then
+        SetStatus("Không tìm thấy cổng")
+        return false
+    end
+
+    if not Teleport(portalData.Position) then
+        SetStatus("Không teleport được đến cổng")
+        return false
+    end
+
+    task.wait(0.8)
+
+    if not IsRunning() then
+        return false
+    end
+
+    local prompt = portal:FindFirstChild(portalData.Prompt, true)
+
+    if prompt and prompt:IsA("ProximityPrompt") then
+        local ok = pcall(function()
+            fireproximityprompt(prompt)
+        end)
+
+        if not ok then
+            SetStatus("Không kích hoạt được cổng")
+            return false
+        end
+    else
+        SetStatus("Không tìm thấy Prompt")
+        return false
+    end
+
+    SetStatus("Đã vào cổng, chờ Dungeon...")
+    task.wait(3)
+
+    return IsRunning()
+end
+
+--========================================================
+-- FIND BOSS
+--========================================================
+
+local function FindHeavenBoss()
+    local folder = Workspace:FindFirstChild("HeavenBossFight")
+    local boss = folder and folder:FindFirstChild("CelestialReaperBoss")
+
+    if boss and boss:IsA("BasePart") then
+        local health = boss:GetAttribute("Health")
+
+        if health and health > 0 then
+            return boss
+        end
+    end
+
+    return nil
+end
+
+local function FindBoss()
+    if SelectedPortal == "Heaven" then
+        return FindHeavenBoss()
+    end
+
+    local portalName = Portals[SelectedPortal].Object
+    local keyword = string.gsub(portalName, "Portal", "")
+    local folderName = keyword .. "BossFight"
+
+    local folder = Workspace:FindFirstChild(folderName)
+
+    if not folder then
+        return nil
+    end
+
+    for _, child in ipairs(folder:GetDescendants()) do
+        if child:IsA("BasePart") then
+            local health = child:GetAttribute("Health")
+
+            if health and health > 0 then
+                return child
+            end
+        end
+    end
+
+    return nil
+end
+
+--========================================================
+-- GROUND POSITION
+--========================================================
+
+local function GetGroundPosition(boss)
+    local char = GetCharacter()
+    local root = GetRoot()
+
+    if not char or not root or not boss then
+        return nil
+    end
+
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+
+    if not humanoid then
+        return nil
+    end
+
+    -- Đứng cách Boss 7 studs theo phương ngang
+    local offset = boss.CFrame.RightVector * 7
+
+    local targetXZ = Vector3.new(
+        boss.Position.X + offset.X,
+        boss.Position.Y,
+        boss.Position.Z + offset.Z
+    )
+
+    -- Raycast tìm mặt đất bên dưới
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {char, boss}
+    params.IgnoreWater = false
+
+    local origin = targetXZ + Vector3.new(0, 60, 0)
+    local direction = Vector3.new(0, -250, 0)
+
+    local result = Workspace:Raycast(
+        origin,
+        direction,
+        params
+    )
+
+    if not result then
+        return nil
+    end
+
+    local groundY = result.Position.Y
+
+    -- Tính độ cao đứng theo Humanoid
+    local standingHeight =
+        humanoid.HipHeight + root.Size.Y / 2
+
+    return Vector3.new(
+        targetXZ.X,
+        groundY + standingHeight,
+        targetXZ.Z
+    )
+end
+
+--========================================================
+-- FOLLOW BOSS ON GROUND
+--========================================================
+
+local function FollowBossOnGround(boss)
+    local root = GetRoot()
+
+    if not root or not boss or not boss.Parent then
+        return false
+    end
+
+    local groundPosition = GetGroundPosition(boss)
+
+    -- Không tìm được mặt đất thì không teleport
+    if not groundPosition then
+        return false
+    end
+
+    -- Chỉ nhìn Boss theo phương ngang
+    local lookPosition = Vector3.new(
+        boss.Position.X,
+        groundPosition.Y,
+        boss.Position.Z
+    )
+
+    local targetCFrame = CFrame.lookAt(
+        groundPosition,
+        lookPosition
+    )
+
+    root.CFrame = targetCFrame
+
+    -- Hạn chế đà rơi / bay sau khi dịch chuyển
+    pcall(function()
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end)
+
+    return true
+end
+
+--========================================================
+-- REPLAY
+--========================================================
+
+local function GetReplayButton()
+    local reward = PlayerGui:FindFirstChild("TowerRewardUI")
+    local runRewards = reward
+        and reward:FindFirstChild("RunRewards")
+    local main = runRewards
+        and runRewards:FindFirstChild("Main")
+
+    return main and main:FindFirstChild("PlayAgain")
+end
+
+local function PressReplayOnce()
+    local button = GetReplayButton()
+
+    if not button
+        or not button.Visible
+        or not button.Active then
+        return false
+    end
+
+    -- Chỉ kích hoạt một lần
+    local ok = pcall(function()
+        button:Activate()
+    end)
+
+    if not ok then
+        local connected, connections = pcall(function()
+            return getconnections(button.Activated)
+        end)
+
+        if connected and connections then
+            for _, connection in ipairs(connections) do
+                if connection.Enabled and connection.Function then
+                    pcall(function()
+                        connection.Function()
+                    end)
+                    break
+                end
+            end
+        end
+    end
+
+    return true
+end
+
+--========================================================
+-- WAIT BOSS
+--========================================================
+
+local function WaitForBoss()
+    SetStatus("Đang chờ Boss xuất hiện...")
+
+    local started = os.clock()
+
+    repeat
+        task.wait(0.5)
+
+        if not IsRunning() then
+            return nil
+        end
+
+        local boss = FindBoss()
+
+        if boss then
+            return boss
+        end
+
+    until os.clock() - started > 90
+
+    return nil
+end
+
+--========================================================
+-- FIGHT BOSS
+--========================================================
+
+local function FightBoss(boss)
+    SetStatus("Đang ghim Boss trên mặt đất...")
+
+    local lastSkill = 0
+    local lastEquip = 0
+    local lastGroundCheck = 0
+
+    while IsRunning() do
+        if not boss or not boss.Parent then
+            boss = FindBoss()
+
+            if not boss then
+                break
+            end
+        end
+
+        local health = boss:GetAttribute("Health")
+
+        if health and health <= 0 then
+            break
+        end
+
+        -- Ghim Boss, đứng trên mặt đất
+        if os.clock() - lastGroundCheck >= 0.12 then
+            lastGroundCheck = os.clock()
+
+            FollowBossOnGround(boss)
+        end
+
+        -- Kiểm tra kiếm
+        if os.clock() - lastEquip >= 5 then
+            lastEquip = os.clock()
+
+            if not GetSword() then
+                EquipBestSword()
+            end
+        end
+
+        -- Skill Z
+        if os.clock() - lastSkill >= 0.5 then
+            lastSkill = os.clock()
+
+            if GetSword() then
+                PressSkillZ()
+            end
+        end
+
+        task.wait(0.03)
+    end
+
+    return IsRunning()
+end
+
+--========================================================
+-- WAIT REPLAY
+--========================================================
+
+local function WaitForReplay()
+    SetStatus("Boss đã bị hạ, chờ Replay...")
+
+    local started = os.clock()
+
+    -- Chờ nút Replay xuất hiện
+    local button
+
+    while IsRunning() and os.clock() - started < 120 do
+        button = GetReplayButton()
+
+        if button and button.Visible and button.Active then
+            break
+        end
+
+        task.wait(0.3)
+    end
+
+    if not IsRunning() then
+        return false
+    end
+
+    button = GetReplayButton()
+
+    if not button or not button.Visible or not button.Active then
+        SetStatus("Không thấy nút PLAY AGAIN")
+        return false
+    end
+
+    -- Nhấn Replay một lần duy nhất
+    SetStatus("Đang nhấn PLAY AGAIN...")
+
+    PressReplayOnce()
+
+    -- Chờ giao diện Replay đóng
+    local replayStarted = os.clock()
+
+    repeat
+        task.wait(0.25)
+
+        button = GetReplayButton()
+
+        if not button or not button.Visible then
+            break
+        end
+
+    until os.clock() - replayStarted >= 15 or not IsRunning()
+
+    if not IsRunning() then
+        return false
+    end
+
+    SetStatus("Replay đã xử lý, chờ trận mới...")
+
+    task.wait(3)
+
+    return IsRunning()
+end
+
+--========================================================
+-- MAIN LOOP
+--========================================================
+
+local function RunBoss()
+    -- 1. TRANG BỊ KIẾM
+    SetStatus("Đang trang bị kiếm mạnh nhất...")
+
+    if not EquipBestSword() then
+        return
+    end
+
+    if not IsRunning() then
+        return
+    end
+
+    if not GetSword() then
+        SetStatus("Chưa cầm được kiếm")
+        return
+    end
+
+    task.wait(0.5)
+
+    -- 2. VÀO CỔNG DUY NHẤT MỘT LẦN
+    local portalData = Portals[SelectedPortal]
+
+    if not EnterPortal(portalData) then
+        return
+    end
+
+    -- 3. VÒNG LẶP BOSS
+    while IsRunning() do
+
+        -- Chờ Boss của trận hiện tại
+        local boss = WaitForBoss()
+
+        if not IsRunning() then
+            return
+        end
+
+        if not boss then
+            SetStatus("Không tìm thấy Boss")
+            return
+        end
+
+        -- Đánh Boss
+        FightBoss(boss)
+
+        if not IsRunning() then
+            return
+        end
+
+        -- Chờ Replay
+        if not WaitForReplay() then
+            return
+        end
+
+        if not IsRunning() then
+            return
+        end
+
+        -- QUAN TRỌNG:
+        -- KHÔNG GỌI EnterPortal() Ở ĐÂY.
+        -- Đã ở trong Dungeon, chỉ chờ Boss mới.
+        SetStatus("Đang chờ Boss trận tiếp theo...")
+
+        task.wait(2)
+    end
+end
+
+--========================================================
+-- BUTTONS
+--========================================================
+
+Start.MouseButton1Click:Connect(function()
+    if _G.AlexBossTestRunning then
+        return
+    end
+
+    _G.AlexBossTestRunning = true
+    _G.AlexBossTestStop = false
+
+    task.spawn(function()
+        local ok, err = pcall(RunBoss)
+
+        if not ok then
+            SetStatus("Lỗi: " .. tostring(err))
+            warn("[AlexBossTest]", err)
+        end
+
+        _G.AlexBossTestRunning = false
+
+        if _G.AlexBossTestStop then
+            SetStatus("Đã dừng")
+        end
+    end)
+end)
+
+Stop.MouseButton1Click:Connect(function()
+    _G.AlexBossTestStop = true
+    _G.AlexBossTestRunning = false
+    SetStatus("Đang dừng...")
+end)
+
+print("ALEXANDRIA AUTO BOSS TEST V2 LOADED")
