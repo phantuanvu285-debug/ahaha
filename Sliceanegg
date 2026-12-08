@@ -16,6 +16,16 @@ local Players = game:GetService("Players")
  local VIM = game:GetService("VirtualInputManager")
  local HttpService = game:GetService("HttpService")
 
+--========================================================
+-- DISABLE GAMEPLAY PAUSED NOTIFICATION
+--========================================================
+
+local GuiService = game:GetService("GuiService")
+
+pcall(function()
+    GuiService:SetGameplayPausedNotificationEnabled(false)
+end)
+
 -- AUTO EXECUTE ON SERVER HOP (DELTA)
 local AUTO_EXECUTE_URL = "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/Sliceanegg"
 
