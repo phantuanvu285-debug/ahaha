@@ -134,9 +134,12 @@ for i = 1,10 do
     ZoneOptions[i] = "Zone"..i
 end
 
--- Không dùng tọa độ stage của game cũ.
--- Stage position sẽ lấy từ Workspace.ZoneEggs.ZoneX.Slots nếu có.
-local ZoneStage = {}
+-- TỌA ĐỘ TELEPORT CHO 2 MAP CUỐI
+-- Zone7 và Zone8 giữ nguyên cơ chế lấy Slots.
+local ZoneStage = {
+    Zone9 = Vector3.new(15.932763, 2.698203, 1617.536133),
+    Zone10 = Vector3.new(-2.351910, 2.698203, 1922.718506),
+}
 
 --========================================================
  -- CONFIG
