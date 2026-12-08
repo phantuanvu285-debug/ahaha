@@ -348,7 +348,6 @@ local sideLine = Instance.new("Frame")
 label(Sidebar,"Λ  Alexandria",UDim2.new(1,-25,0,35),UDim2.fromOffset(18,8),14)
 
 local menu = {
- {"⌂","Home"},
  {"⚒","Farm"},
  {"⚙","Settings"}
  }
@@ -367,7 +366,6 @@ for i,v in ipairs(menu) do
  MenuButtons[v[2]] = b
  end
 
-label(Sidebar,"◯  Discord",UDim2.new(1,-20,0,25),UDim2.fromOffset(24,425),12,Color3.fromRGB(150,150,155))
  label(Sidebar,"👤   noend285",UDim2.new(1,-20,0,22),UDim2.fromOffset(22,475),12)
  label(Sidebar,"       Break To Steal A...",UDim2.new(1,-20,0,18),UDim2.fromOffset(22,493),10,Color3.fromRGB(130,130,135))
 
