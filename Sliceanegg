@@ -8,13 +8,14 @@
  -- SLICE AN EGG: KATANA + BUILT-IN AUTO SLICE
  -- PRIORITY: HATCHED PET COLLECT > EQUIP BEST > AUTO SLICE
  -- NORMAL EGG: HIGHEST HP FIRST, NEAREST IF HP TIED
- -- CONFIG VERSION 13 - GAMEPLAY PAUSED UI HIDE
+ -- CONFIG VERSION 13 - STREAM PRELOAD + HIDE GAMEPLAY PAUSED
  --========================================================
 
 local Players = game:GetService("Players")
  local UIS = game:GetService("UserInputService")
  local VIM = game:GetService("VirtualInputManager")
  local HttpService = game:GetService("HttpService")
+local GuiService = game:GetService("GuiService")
 
 -- AUTO EXECUTE ON SERVER HOP (DELTA)
 local AUTO_EXECUTE_URL = "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/slam%202"
@@ -34,6 +35,22 @@ local print = function(...) end
 
 local Player = Players.LocalPlayer
  local PlayerGui = Player:WaitForChild("PlayerGui")
+
+-- Hide Roblox built-in "Gameplay Paused" notification.
+-- This notification appears when StreamingEnabled pauses gameplay outside loaded areas.
+pcall(function()
+    GuiService:SetGameplayPausedNotificationEnabled(false)
+end)
+
+-- Re-apply after respawn / game UI initialization in case the game resets it.
+task.spawn(function()
+    while true do
+        task.wait(5)
+        pcall(function()
+            GuiService:SetGameplayPausedNotificationEnabled(false)
+        end)
+    end
+end)
 
 local Running = true
  local AutoBreak = false
@@ -133,12 +150,9 @@ for i = 1,10 do
     ZoneOptions[i] = "Zone"..i
 end
 
--- Zone9 và Zone10 không có Slots ổn định để tự lấy vị trí.
--- Dùng tọa độ thực tế người chơi cung cấp; Zone7/Zone8 giữ cách lấy Slots.
-local ZoneStage = {
-    Zone9 = Vector3.new(15.932763, 2.698203, 1617.536133),
-    Zone10 = Vector3.new(-2.351910, 2.698203, 1922.718506),
-}
+-- Không dùng tọa độ stage của game cũ.
+-- Stage position sẽ lấy từ Workspace.ZoneEggs.ZoneX.Slots nếu có.
+local ZoneStage = {}
 
 --========================================================
  -- CONFIG
@@ -717,70 +731,6 @@ local SaveButton = button(ConfigPanel,"Save Config",UDim2.fromOffset(120,30),UDi
 
 local ConfigInfo = label(ConfigPanel,"File: AlexandriaFarm_Config.json",UDim2.new(1,-24,0,18),UDim2.fromOffset(12,178),9,Color3.fromRGB(135,135,140))
 
---========================================================
--- HIDE "GAMEPLAY PAUSED" OVERLAY (VISUAL ONLY)
--- Does not change gameplay state or pause-related remotes.
---========================================================
-
-local PausedGuiConnections = {}
-local HiddenPausedObjects = setmetatable({}, {__mode = "k"})
-
-local function hideGameplayPaused(instance)
-    if not instance or not instance.Parent then return end
-    if not (instance:IsA("TextLabel") or instance:IsA("TextButton") or instance:IsA("TextBox")) then
-        return
-    end
-
-    local text = tostring(instance.Text or ""):lower()
-    local name = tostring(instance.Name or ""):lower()
-    local matched = text:find("gameplay%s+paused") ~= nil
-        or name:find("gameplaypaused", 1, true) ~= nil
-        or name:find("gameplay_paused", 1, true) ~= nil
-    if not matched then return end
-
-    -- Hide the pause message itself first.
-    pcall(function() instance.Visible = false end)
-    HiddenPausedObjects[instance] = true
-
-    -- Hide the nearest sizeable overlay frame, but never the whole ScreenGui.
-    local current = instance.Parent
-    while current and current ~= PlayerGui do
-        if current:IsA("Frame") then
-            local size = current.AbsoluteSize
-            local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
-            local looksLikeOverlay = viewport
-                and size.X >= viewport.X * 0.35
-                and size.Y >= viewport.Y * 0.20
-            if looksLikeOverlay then
-                pcall(function() current.Visible = false end)
-                HiddenPausedObjects[current] = true
-                break
-            end
-        end
-        current = current.Parent
-    end
-end
-
-local function scanGameplayPaused()
-    for _, instance in ipairs(PlayerGui:GetDescendants()) do
-        hideGameplayPaused(instance)
-    end
-end
-
-scanGameplayPaused()
-PausedGuiConnections.DescendantAdded = PlayerGui.DescendantAdded:Connect(function(instance)
-    task.defer(function() hideGameplayPaused(instance) end)
-end)
-
--- Some games rebuild the overlay without a reliable DescendantAdded sequence.
-task.spawn(function()
-    while Running and Gui and Gui.Parent do
-        task.wait(2)
-        scanGameplayPaused()
-    end
-end)
-
-
 local function updateAutoLoadButton()
  AutoLoadButton.Text = "Auto Load: "..(AutoLoadConfig and "ON" or "OFF")
  end
@@ -870,10 +820,21 @@ local function safeTeleport(destination)
  if not destination then return false end
  local generation = RecoveryGeneration
 
-
 local character = getCharacter()
 local root = getHRP()
 if not character or not root then return false end
+
+-- For long jumps, request the destination region before moving the character.
+-- This reduces StreamingIntegrityMode pause events caused by local CFrame teleports.
+local distance = (root.Position - destination.Position).Magnitude
+if distance > 150 then
+    pcall(function()
+        Player:RequestStreamAroundAsync(destination.Position, 3)
+    end)
+    character = getCharacter()
+    root = getHRP()
+    if not character or not root then return false end
+end
 
 local wasAnchored = root.Anchored
 clearVelocity(root)
@@ -1772,8 +1733,7 @@ if success then
     SetCollectVisual(AutoCollect)
     SetMoneyFilterVisual(AutoCollectByMoney)
     SetEquipBestVisual(AutoEquipBest)
-
-    MoneyInput.Text = MoneyThresholdText
+MoneyInput.Text = MoneyThresholdText
     updateMoneyHint()
 
     refreshZones()
@@ -1800,8 +1760,6 @@ AutoLoadButton.MouseButton1Click:Connect(function()
  updateAutoLoadButton()
  saveConfig()
  end)
-
-
 EquipBestButton.MouseButton1Click:Connect(function()
  AutoEquipBest = not AutoEquipBest
  SetEquipBestVisual(AutoEquipBest)
@@ -1879,7 +1837,6 @@ SetBreakVisual(AutoBreak)
  SetCollectVisual(AutoCollect)
  SetMoneyFilterVisual(AutoCollectByMoney)
  SetEquipBestVisual(AutoEquipBest)
-
 MoneyInput.Text = MoneyThresholdText
  updateMoneyHint()
 
@@ -2034,7 +1991,8 @@ print("====================================")
  print("[Alexandria Farm] Scrollable Zone & Rarity Lists: ON")
  print("[Alexandria Farm] Dropdown Overlay: ON")
  print("[Alexandria Farm] Katana Auto Slice: BUILT-IN CONTROLLER")
+ print("[Alexandria Farm] Gameplay Paused: HIDDEN + STREAM PRELOAD")
  print("[Alexandria Farm] Auto Equip Best:",AutoEquipBest)
- print("[Alexandria Farm] Config Version: 12")
+ print("[Alexandria Farm] Config Version: 13")
  print("[Alexandria Farm] Config File:",ConfigFile)
  print("====================================")
