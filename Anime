@@ -1592,24 +1592,25 @@ local function ReturnHome()
 end
 
 --========================================================
--- DROP + REPICK HELPERS
+-- DROP + FIND DROPPED PET
 --========================================================
 
 local DropRequest = ReplicatedStorage
     :WaitForChild("SlashGameplay")
     :WaitForChild("Request")
 
-local LastDropRequestId = 0
+local DropRequestCounter = 0
 
 local function SendDropRequest()
-    LastDropRequestId = math.max(
-        LastDropRequestId + 1,
-        math.floor(os.clock() * 100000)
-    )
+    DropRequestCounter += 1
+
+    -- The game client sends this same Operation/Args structure.
+    -- Use a fresh RequestId for every Drop request.
+    local requestId = math.floor(os.clock() * 100000) + DropRequestCounter
 
     local ok, err = pcall(function()
         DropRequest:FireServer({
-            RequestId = LastDropRequestId,
+            RequestId = requestId,
             Operation = "Drop",
             Args = {}
         })
@@ -1617,89 +1618,80 @@ local function SendDropRequest()
 
     if not ok then
         warn("[ALEXANDRIA] Drop request failed:", err)
-    end
-
-    return ok
-end
-
-local function SnapshotPickupFolder()
-    local snapshot = {}
-    local folder = GetPickupFolder()
-
-    if folder then
-        for _, item in ipairs(folder:GetChildren()) do
-            snapshot[item] = true
-        end
-    end
-
-    return snapshot
-end
-
-local function FindDroppedReward(snapshot)
-    local folder = GetPickupFolder()
-    if not folder then return nil end
-
-    local _, root = GetCharacter()
-    if not root then return nil end
-
-    local best, bestDistance = nil, math.huge
-
-    for _, item in ipairs(folder:GetChildren()) do
-        if not snapshot[item] and IsValidReward(item) then
-            local prompt = GetPrompt(item)
-            local pos = GetPromptPosition(prompt)
-
-            if pos then
-                local distance = (root.Position - pos).Magnitude
-                if distance < bestDistance then
-                    best = item
-                    bestDistance = distance
-                end
-            end
-        end
-    end
-
-    return best
-end
-
-local function RepickDroppedReward(snapshot)
-    local deadline = os.clock() + 3
-    local dropped = nil
-
-    while AutoCollectEnabled and os.clock() < deadline do
-        dropped = FindDroppedReward(snapshot)
-        if dropped then break end
-        task.wait(0.05)
-    end
-
-    if not dropped then
-        CollectInfo.Text = "Drop sent - dropped pet not found"
         return false
     end
 
-    local prompt = GetPrompt(dropped)
+    return true
+end
+
+local function FindNewDroppedReward(beforeDrop, homePosition, timeout)
+    local folder = GetPickupFolder()
+    if not folder then return nil end
+
+    local started = os.clock()
+    local bestReward = nil
+    local bestDistance = math.huge
+
+    repeat
+        for _, candidate in ipairs(folder:GetChildren()) do
+            if not beforeDrop[candidate] and IsValidReward(candidate) then
+                local prompt = GetPrompt(candidate)
+                local pos = GetPromptPosition(prompt)
+
+                if pos then
+                    local distance = (pos - homePosition).Magnitude
+                    if distance < bestDistance then
+                        bestDistance = distance
+                        bestReward = candidate
+                    end
+                end
+            end
+        end
+
+        if bestReward then
+            return bestReward
+        end
+
+        task.wait(0.1)
+    until os.clock() - started >= (timeout or 6)
+
+    return nil
+end
+
+local function PickUpDroppedReward(droppedReward)
+    if not droppedReward or not IsValidReward(droppedReward) then
+        return false
+    end
+
+    local prompt = GetPrompt(droppedReward)
     local pos = GetPromptPosition(prompt)
     if not prompt or not pos then return false end
 
-    local _, root = GetCharacter()
-    if root then
-        root.CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0))
-    end
+    local char, root = GetCharacter()
+    root.CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0))
+    task.wait(0.1)
 
-    task.wait(0.05)
+    local started = os.clock()
+    repeat
+        if not droppedReward.Parent then
+            return true
+        end
 
-    local deadlinePickup = os.clock() + 2
-    while AutoCollectEnabled and dropped.Parent and prompt.Parent
-        and os.clock() < deadlinePickup do
-        if prompt.Enabled then
-            pcall(function()
+        if not prompt.Parent or not prompt.Enabled then
+            task.wait(0.1)
+        else
+            local ok, err = pcall(function()
                 fireproximityprompt(prompt)
             end)
+            if not ok then
+                CollectInfo.Text = "Repick prompt error: " .. tostring(err)
+                return false
+            end
+            task.wait(0.15)
         end
-        task.wait(0.12)
-    end
+    until os.clock() - started >= 4
 
-    return not dropped.Parent
+    return not droppedReward.Parent
 end
 
 --========================================================
@@ -1724,8 +1716,6 @@ local function CollectReward(reward)
         return false
     end
 
-    local pickupSnapshot = SnapshotPickupFolder()
-
     CollectingNow = true
 
     local char, root = GetCharacter()
@@ -1745,10 +1735,11 @@ local function CollectReward(reward)
         .. " | " .. FormatIncome(income)
         .. " | " .. rarity
 
+    -- STEP 1: TELEPORT TO THE ORIGINAL PET (unchanged behavior)
     root.CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0))
-
     task.wait(0.1)
 
+    -- STEP 2: PICK UP THE ORIGINAL PET (unchanged prompt method)
     local started = os.clock()
     local collected = false
 
@@ -1759,11 +1750,9 @@ local function CollectReward(reward)
 
         if not prompt.Enabled then
             task.wait(0.2)
-
             if not reward.Parent then
                 collected = true
             end
-
             break
         end
 
@@ -1788,38 +1777,68 @@ local function CollectReward(reward)
         collected = true
     end
 
-    if collected then
-        CollectInfo.Text = "Returning home: " .. CurrentCollectName
-        ReturnHome()
-        task.wait(0.1)
+    if not collected then
+        CollectInfo.Text = "Not collected - retry later: " .. CurrentCollectName
+        CurrentCollectName = "None"
+        CollectingNow = false
+        return false
+    end
 
-        CollectInfo.Text = "Dropping at home: " .. CurrentCollectName
-        local dropSent = SendDropRequest()
+    -- STEP 3: AS SOON AS PICKUP SUCCEEDS, TELEPORT HOME
+    CollectInfo.Text = "Picked up - teleporting home: " .. CurrentCollectName
+    ReturnHome()
 
-        if dropSent then
-            task.wait(0.15)
-            CollectInfo.Text = "Repicking: " .. CurrentCollectName
-            local repicked = RepickDroppedReward(pickupSnapshot)
-            collected = repicked
-        else
-            collected = false
+    local _, homeRoot = GetCharacter()
+    local homePosition = homeRoot.Position
+
+    -- Remember existing pickups so we only target the pet created by Drop.
+    local pickupFolder = GetPickupFolder()
+    local beforeDrop = {}
+    if pickupFolder then
+        for _, child in ipairs(pickupFolder:GetChildren()) do
+            beforeDrop[child] = true
         end
     end
 
+    -- STEP 4: PRESS THE GAME'S DROP OPERATION
+    CollectInfo.Text = "Dropping pet at home: " .. CurrentCollectName
+    if not SendDropRequest() then
+        CollectInfo.Text = "Drop request failed: " .. CurrentCollectName
+        CurrentCollectName = "None"
+        CollectingNow = false
+        return false
+    end
+
+    -- STEP 5: FIND THE PET THAT WAS JUST DROPPED NEAR HOME
+    CollectInfo.Text = "Waiting for dropped pet: " .. CurrentCollectName
+    local droppedReward = FindNewDroppedReward(beforeDrop, homePosition, 6)
+
+    if not droppedReward then
+        CollectInfo.Text = "Drop sent, but dropped pet not found"
+        CurrentCollectName = "None"
+        CollectingNow = false
+        return false
+    end
+
+    -- STEP 6: TELEPORT TO THAT PET AND PICK IT UP AGAIN
+    CollectInfo.Text = "Picking up dropped pet: " .. CurrentCollectName
+    local repicked = PickUpDroppedReward(droppedReward)
+
+    -- Stay at the home/drop area after the second pickup.
+    ReturnHome()
+
     CollectingNow = false
 
-    if collected then
+    if repicked then
         CollectInfo.Text =
             "Collected + repicked: " .. CurrentCollectName
             .. " | " .. FormatIncome(income)
     else
-        CollectInfo.Text =
-            "Collect/repick failed: " .. CurrentCollectName
+        CollectInfo.Text = "Dropped pet appeared, but repick failed"
     end
 
     CurrentCollectName = "None"
-
-    return collected
+    return repicked
 end
 
 --========================================================
