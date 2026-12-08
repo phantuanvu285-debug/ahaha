@@ -1520,8 +1520,6 @@ local function IsValidReward(reward)
         return false
     end
 
-    -- Some zones spawn the reward before setting RuntimeActivated.
-    -- Reject explicit false only; nil is not enough to discard a valid prompt.
     if reward:GetAttribute("RuntimeActivated") == false then
         return false
     end
@@ -1530,24 +1528,32 @@ local function IsValidReward(reward)
         return false
     end
 
-    local income = tonumber(reward:GetAttribute("PetIncomeCash"))
+    local income = ParseIncome(
+        reward:GetAttribute("PetIncomeCash")
+    )
+
     if not income or income < MinimumIncome then
         return false
     end
 
-    local rarity = tostring(reward:GetAttribute("PetRarity") or "")
+    local rarity = tostring(
+        reward:GetAttribute("PetRarity") or ""
+    )
+
     if rarity == "" or SelectedRarities[rarity] ~= true then
         return false
     end
 
     local prompt = GetPrompt(reward)
-    if not prompt or not prompt.Enabled then
+
+    -- Không loại pet chỉ vì Prompt đang bị Disabled.
+    if not prompt then
         return false
     end
 
     return GetPromptPosition(prompt) ~= nil
 end
-
+    
 local function FindBestReward()
     local folder = GetPickupFolder()
     if not folder then return nil end
@@ -1696,7 +1702,7 @@ local function PickupAnyPetAtHome(previousPickups)
             if not previousPickups[reward] then
                 local prompt = GetPrompt(reward)
 
-                if prompt and prompt.Parent and prompt.Enabled then
+                if prompt and prompt.Parent then
                     local pos = GetPromptPosition(prompt)
 
                     if pos then
@@ -1721,10 +1727,7 @@ local function PickupAnyPetAtHome(previousPickups)
                     return true
                 end
 
-                if not nearestPrompt.Enabled then
-                    return true
-                end
-
+ 
                 pcall(function()
                     fireproximityprompt(nearestPrompt)
                 end)
@@ -1798,10 +1801,7 @@ local function CollectReward(reward)
         and prompt.Parent
         and os.clock() - started < 6 do
 
-        if not prompt.Enabled then
-            collected = true
-            break
-        end
+        local wasEnabled = prompt.Enabled
 
         local ok, err = pcall(function()
             fireproximityprompt(prompt)
@@ -1819,10 +1819,10 @@ local function CollectReward(reward)
             break
         end
 
-        if not prompt.Enabled then
-            collected = true
-            break
-        end
+        if wasEnabled and not prompt.Enabled then
+    collected = true
+    break
+end
     end
 
     if not reward.Parent then
