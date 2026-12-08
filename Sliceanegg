@@ -1636,9 +1636,10 @@ end
 end
 
 --========================================================
--- KATANA / AUTO SMASH (SLICE AN EGG)
--- KatanaClient tự xử lý combo, animation, cooldown và Slice remote.
--- Auto-slice nội bộ chỉ chạy khi AutoSmash=true và GauntletsOut=true.
+-- KATANA / AUTO HIT
+-- Thay Built-in Auto Slice bằng Katana.Slice Remote
+-- Combo: 1 -> 2 -> 3
+-- Interval: 0.3s
 --========================================================
 
 local function getKatanaTool()
@@ -1683,9 +1684,11 @@ local function equipKatana()
     local success = pcall(function()
         humanoid:EquipTool(tool)
     end)
+
     if not success then return false end
 
     local start = os.clock()
+
     repeat
         if isKatanaEquipped() then return true end
         task.wait(0.05)
@@ -1694,43 +1697,51 @@ local function equipKatana()
     return isKatanaEquipped()
 end
 
-local function enableAutoSmash()
-    if Player:GetAttribute("AutoSmash") == true then
-        return true
-    end
+-- AUTO HIT REMOTE
+local SliceRemote = game:GetService("ReplicatedStorage")
+    :WaitForChild("Katana")
+    :WaitForChild("Slice")
 
-    local ui = PlayerGui:FindFirstChild("AutoSmashUI")
-    local holder = ui and ui:FindFirstChild("Holder")
-    local btn = holder and holder:FindFirstChild("AutoSmashButton")
-    if not btn then
-        setStatus("AutoSmash Button Not Found")
+local AutoHitCombo = 1
+local AutoHitInterval = 0.3
+local LastAutoHit = 0
+
+local function isAutoHitReady()
+    return isKatanaEquipped()
+        and SliceRemote
+        and SliceRemote:IsA("RemoteEvent")
+end
+
+local function performAutoHit()
+    if not AutoBreak or not isAutoHitReady() then
         return false
     end
 
-    local off = btn:FindFirstChild("Off")
-    if off and off.Visible and type(firesignal) == "function" then
-        pcall(function()
-            firesignal(btn.Activated)
-        end)
+    if AutoCollect and hasCollectTarget() then
+        return false
     end
 
-    local start = os.clock()
-    repeat
-        if Player:GetAttribute("AutoSmash") == true then
-            return true
+    if os.clock() - LastAutoHit < AutoHitInterval then
+        return false
+    end
+
+    local success = pcall(function()
+        SliceRemote:FireServer(AutoHitCombo)
+    end)
+
+    if success then
+        AutoHitCombo += 1
+
+        if AutoHitCombo > 3 then
+            AutoHitCombo = 1
         end
-        task.wait(0.05)
-    until os.clock() - start >= 3
 
-    return Player:GetAttribute("AutoSmash") == true
+        LastAutoHit = os.clock()
+        return true
+    end
+
+    return false
 end
-
-local function isAutoSliceReady()
-    return isKatanaEquipped()
-        and Player:GetAttribute("AutoSmash") == true
-        and Player:GetAttribute("GauntletsOut") == true
-end
-
 
 --========================================================
  -- SAFE EGG POSITION
@@ -1819,13 +1830,11 @@ local success,err = pcall(function()
             break
         end
 
-        if Player:GetAttribute("AutoSmash") ~= true then
-            enableAutoSmash()
-        end
-
-        if not isAutoSliceReady() then
-            setStatus("Waiting Auto Slice - Katana / AutoSmash")
+                if not isAutoHitReady() then
+            setStatus("Waiting Auto Hit - Katana")
             task.wait(0.15)
+        else
+            performAutoHit()
         end
 
         if os.clock()-lastCheck > 0.5 then
@@ -2103,11 +2112,7 @@ local function runMainLoop(generation)
             end
 
             if isKatanaEquipped() then
-                if Player:GetAttribute("AutoSmash") ~= true then
-                    enableAutoSmash()
-                end
-
-                if isAutoSliceReady() then
+                    if isAutoHitReady() then
                     local zoneName = getCurrentZone()
 
                     if zoneName then
