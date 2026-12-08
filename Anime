@@ -85,7 +85,7 @@ local NoDamageTimeout = 20
 local MinimumIncome = 100
 local SelectedRarities = {}
 local CollectCooldown = 0.5
-local HomeDepositWait = 5
+local HomeDepositWait = 2
 
 local HomeCFrame =
     CFrame.new(-65.666924, 3.5, -1.912791)
@@ -1592,6 +1592,119 @@ local function ReturnHome()
 end
 
 --========================================================
+-- DROP + REPICK (SERVER REQUEST)
+--========================================================
+
+local DropRequest = ReplicatedStorage
+    :WaitForChild("SlashGameplay")
+    :WaitForChild("Request")
+
+local DropRequestId = math.floor(os.clock() * 100000)
+
+local function SendDropRequest()
+    DropRequestId = DropRequestId + 1
+
+    local ok, err = pcall(function()
+        DropRequest:FireServer({
+            RequestId = DropRequestId,
+            Operation = "Drop",
+            Args = {}
+        })
+    end)
+
+    if not ok then
+        warn("[ALEXANDRIA] Drop request failed:", err)
+    end
+
+    return ok
+end
+
+local function RepickDroppedPet(income, rarity, displayName, oldReward)
+    local folder = GetPickupFolder()
+    if not folder then return false end
+
+    local char, root = GetCharacter()
+    if not root then return false end
+
+    local before = {}
+    for _, item in ipairs(folder:GetChildren()) do
+        before[item] = true
+    end
+
+    if not SendDropRequest() then
+        return false
+    end
+
+    -- Wait only for the dropped pickup to replicate, then collect it immediately.
+    local started = os.clock()
+    local target
+
+    while AutoCollectEnabled and os.clock() - started < 2.5 do
+        local bestDistance = math.huge
+
+        for _, candidate in ipairs(folder:GetChildren()) do
+            if candidate ~= oldReward and not before[candidate] and IsValidReward(candidate) then
+                local candidateIncome = tonumber(candidate:GetAttribute("PetIncomeCash")) or 0
+                local candidateRarity = tostring(candidate:GetAttribute("PetRarity") or "")
+                local candidateName = tostring(
+                    candidate:GetAttribute("PetDisplayName")
+                    or candidate:GetAttribute("DisplayName")
+                    or ""
+                )
+
+                local samePet = math.abs(candidateIncome - income) < 0.001
+                    and candidateRarity == rarity
+                    and (displayName == "" or candidateName == "" or candidateName == displayName)
+
+                if samePet then
+                    local prompt = GetPrompt(candidate)
+                    local pos = GetPromptPosition(prompt)
+                    if prompt and pos then
+                        local distance = (root.Position - pos).Magnitude
+                        if distance < bestDistance then
+                            bestDistance = distance
+                            target = candidate
+                        end
+                    end
+                end
+            end
+        end
+
+        if target then break end
+        task.wait(0.05)
+    end
+
+    if not target then
+        return false
+    end
+
+    local prompt = GetPrompt(target)
+    if not prompt or not prompt.Enabled then
+        return false
+    end
+
+    local pos = GetPromptPosition(prompt)
+    if not pos then return false end
+
+    root.CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0))
+    task.wait(0.05)
+
+    local pickStarted = os.clock()
+    while AutoCollectEnabled and target.Parent and prompt.Parent
+        and os.clock() - pickStarted < 2 do
+        pcall(function()
+            fireproximityprompt(prompt)
+        end)
+        task.wait(0.1)
+        if not target.Parent then
+            return true
+        end
+    end
+
+    return not target.Parent
+end
+
+--========================================================
 -- COLLECT REWARD
 --========================================================
 
@@ -1675,13 +1788,20 @@ local function CollectReward(reward)
         collected = true
     end
 
-    CollectInfo.Text = "Returning home: " .. CurrentCollectName
+    if collected then
+        CollectInfo.Text = "Returning home: " .. CurrentCollectName
+        ReturnHome()
 
-    ReturnHome()
+        CollectInfo.Text = "Dropping + repicking: " .. CurrentCollectName
+        local displayName = tostring(
+            reward:GetAttribute("PetDisplayName")
+            or reward:GetAttribute("DisplayName")
+            or ""
+        )
 
-    CollectInfo.Text = "Waiting at home..."
-
-    task.wait(HomeDepositWait)
+        local repicked = RepickDroppedPet(income, rarity, displayName, reward)
+        collected = repicked
+    end
 
     CollectingNow = false
 
