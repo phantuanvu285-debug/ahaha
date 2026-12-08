@@ -17,13 +17,15 @@ local Players = game:GetService("Players")
  local HttpService = game:GetService("HttpService")
 
 --========================================================
--- DISABLE GAMEPLAY PAUSED NOTIFICATION
+-- FORCE DISABLE GAMEPLAY PAUSED
 --========================================================
 
-local GuiService = game:GetService("GuiService")
-
-pcall(function()
-    GuiService:SetGameplayPausedNotificationEnabled(false)
+task.spawn(function()
+    while task.wait() do
+        pcall(function()
+            game.Players.LocalPlayer.GameplayPaused = false
+        end)
+    end
 end)
 
 -- AUTO EXECUTE ON SERVER HOP (DELTA)
@@ -344,20 +346,6 @@ local sideLine = Instance.new("Frame")
  sideLine.Parent = Sidebar
 
 label(Sidebar,"Λ  Alexandria",UDim2.new(1,-25,0,35),UDim2.fromOffset(18,8),14)
-
-local Search = Instance.new("TextBox")
- Search.Size = UDim2.new(1,-25,0,32)
- Search.Position = UDim2.fromOffset(12,58)
- Search.BackgroundColor3 = Color3.fromRGB(24,24,27)
- Search.BorderSizePixel = 0
- Search.PlaceholderText = "⌕  Search"
- Search.Text = ""
- Search.TextColor3 = Color3.new(1,1,1)
- Search.PlaceholderColor3 = Color3.fromRGB(125,125,130)
- Search.Font = Enum.Font.GothamBold
- Search.TextSize = 12
- Search.Parent = Sidebar
- corner(Search,6)
 
 local menu = {
  {"⌂","Home"},
