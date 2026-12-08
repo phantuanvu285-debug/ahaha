@@ -88,8 +88,8 @@ local CollectCooldown = 0.5
 local HomeDepositWait = 5
 
 local HomeCFrame =
-    CFrame.new(-65.666924, 3.5, -1.912791)
-    * CFrame.Angles(0, 2.003158, 0)
+    CFrame.new(101.155968, 38.499996, 11.479989)
+    * CFrame.Angles(0, math.rad(-142.059165), 0)
 
 local RarityOptions = {
     "Common", "Uncommon", "Rare", "Epic",
@@ -1592,6 +1592,139 @@ local function ReturnHome()
 end
 
 --========================================================
+-- DROP PET + PICKUP AGAIN AT HOME
+--========================================================
+
+local function PressDropButton()
+    local carryUI = PlayerGui:FindFirstChild("SlashCarryUI")
+    local button = carryUI and carryUI:FindFirstChild("Drop")
+    local sourceName = "CarryPresentation"
+
+    if not button then
+        local hud = PlayerGui:FindFirstChild("SlashGameplayHUD")
+        local root = hud and hud:FindFirstChild("Root")
+        local actions = root and root:FindFirstChild("Actions")
+
+        button = actions and actions:FindFirstChild("Drop")
+        sourceName = "SlashGameplayClient"
+    end
+
+    if not button or not button:IsA("GuiButton") then
+        warn("[ALEXANDRIA] Drop button not found")
+        return false
+    end
+
+    if typeof(getconnections) ~= "function" then
+        warn("[ALEXANDRIA] getconnections unavailable")
+        return false
+    end
+
+    local ok, connections = pcall(function()
+        return getconnections(button.Activated)
+    end)
+
+    if not ok or type(connections) ~= "table" then
+        return false
+    end
+
+    for _, connection in ipairs(connections) do
+        if connection.Enabled and connection.Function then
+            local info
+
+            pcall(function()
+                info = debug.getinfo(connection.Function)
+            end)
+
+            if info and info.source
+                and string.find(info.source, sourceName, 1, true) then
+
+                local success = pcall(connection.Function)
+
+                if success then
+                    print("[ALEXANDRIA] Drop activated")
+                    return true
+                end
+            end
+        end
+    end
+
+    warn("[ALEXANDRIA] Drop handler not found")
+    return false
+end
+
+local function PickupAnyPetAtHome(previousPickups)
+    local folder = GetPickupFolder()
+
+    if not folder or typeof(fireproximityprompt) ~= "function" then
+        return false
+    end
+
+    local started = os.clock()
+
+    while os.clock() - started < 0.5 do
+        local char, root = GetCharacter()
+
+        if not root then
+            task.wait(0.1)
+            continue
+        end
+
+        local nearestPrompt = nil
+        local nearestDistance = math.huge
+
+        for _, reward in ipairs(folder:GetChildren()) do
+            -- Chỉ tìm pet mới xuất hiện sau khi Drop.
+            if not previousPickups[reward] then
+                local prompt = GetPrompt(reward)
+
+                if prompt and prompt.Parent and prompt.Enabled then
+                    local pos = GetPromptPosition(prompt)
+
+                    if pos then
+                        local distance = (root.Position - pos).Magnitude
+
+                        if distance <= 15 and distance < nearestDistance then
+                            nearestPrompt = prompt
+                            nearestDistance = distance
+                        end
+                    end
+                end
+            end
+        end
+
+        if nearestPrompt then
+            CollectInfo.Text = "Picking up dropped pet..."
+
+            local pickupStarted = os.clock()
+
+            while os.clock() - pickupStarted < 5 do
+                if not nearestPrompt.Parent then
+                    return true
+                end
+
+                if not nearestPrompt.Enabled then
+                    return true
+                end
+
+                pcall(function()
+                    fireproximityprompt(nearestPrompt)
+                end)
+
+                task.wait(0.2)
+            end
+
+            if not nearestPrompt.Parent or not nearestPrompt.Enabled then
+                return true
+            end
+        end
+
+        task.wait(0.1)
+    end
+
+    return false
+end
+
+--========================================================
 -- COLLECT REWARD
 --========================================================
 
@@ -1632,6 +1765,7 @@ local function CollectReward(reward)
         .. " | " .. FormatIncome(income)
         .. " | " .. rarity
 
+    -- TELEPORT ĐẾN PET
     root.CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0))
 
     task.wait(0.1)
@@ -1639,18 +1773,14 @@ local function CollectReward(reward)
     local started = os.clock()
     local collected = false
 
+    -- NHẶT PET BẰNG CƠ CHẾ GỐC
     while AutoCollectEnabled
         and reward.Parent
         and prompt.Parent
         and os.clock() - started < 6 do
 
         if not prompt.Enabled then
-            task.wait(0.2)
-
-            if not reward.Parent then
-                collected = true
-            end
-
+            collected = true
             break
         end
 
@@ -1669,36 +1799,75 @@ local function CollectReward(reward)
             collected = true
             break
         end
+
+        if not prompt.Enabled then
+            collected = true
+            break
+        end
     end
 
     if not reward.Parent then
         collected = true
     end
 
+    -- TELEPORT VỀ VỊ TRÍ ĐÃ ĐẶT
     CollectInfo.Text = "Returning home: " .. CurrentCollectName
 
     ReturnHome()
+task.wait(1)
 
-    CollectInfo.Text = "Waiting at home..."
+local char, root = GetCharacter()
+if root then
+    root.CFrame = HomeCFrame
+end
 
-    task.wait(HomeDepositWait)
-
-    CollectingNow = false
+task.wait(0.8)
 
     if collected then
-        CollectInfo.Text =
-            "Collected: " .. CurrentCollectName
-            .. " | " .. FormatIncome(income)
+        -- LƯU DANH SÁCH PICKUP TRƯỚC KHI DROP
+        local folder = GetPickupFolder()
+        local previousPickups = {}
+
+        if folder then
+            for _, item in ipairs(folder:GetChildren()) do
+                previousPickups[item] = true
+            end
+        end
+
+        -- ẤN NÚT DROP TRÊN GIAO DIỆN
+        CollectInfo.Text = "Dropping pet at home..."
+
+        local dropped = PressDropButton()
+
+        if dropped then
+            -- CHỜ PET RƠI XUỐNG ĐẤT
+            task.wait(0.3)
+
+            -- NHẶT LẠI PET VỪA DROP
+            local pickedAgain = PickupAnyPetAtHome(previousPickups)
+
+            if pickedAgain then
+                CollectInfo.Text =
+                    "Deposited: " .. CurrentCollectName
+                    .. " | " .. FormatIncome(income)
+            else
+                CollectInfo.Text = "Dropped pet - pickup failed"
+            end
+        else
+            CollectInfo.Text = "Drop failed - pet still carried"
+        end
     else
         CollectInfo.Text =
             "Not collected - retry later: " .. CurrentCollectName
     end
 
+    task.wait(0.2)
+
+    CollectingNow = false
     CurrentCollectName = "None"
 
     return collected
 end
-
 --========================================================
 -- AUTO COLLECT UI + LOOP
 --========================================================
