@@ -6,10 +6,34 @@
 -- AUTO LOAD + AUTO SAVE CONFIG
 -- FIX AUTO EQUIP PET TOGGLE LOOP
 --========================================================
+-- ALEXANDRIA V5.3 - ANTI DUPLICATE
+--========================================================
+
+if _G.AlexV53Booting then
+    return
+end
+
+if _G.AlexV53Active
+    and _G.Alex13Teleport
+    and _G.Alex13Teleport.Parent then
+    return
+end
+
+_G.AlexV53Booting = true
 
 if _G.Alex13Teleport then
-    pcall(function() _G.Alex13Teleport:Destroy() end)
+    pcall(function()
+        _G.Alex13Teleport:Destroy()
+    end)
 end
+
+_G.AlexSlashRunning = false
+_G.AlexFarmRunning = false
+_G.AlexCollectRunning = false
+_G.AlexEquipPetRunning = false
+
+task.wait(0.2)
+
 --========================================================
 -- AUTO EXECUTE ON SERVER HOP (DELTA)
 --========================================================
@@ -22,17 +46,12 @@ local QueueTeleport = queue_on_teleport or queueonteleport
 if type(QueueTeleport) == "function" then
     pcall(function()
         QueueTeleport(
+            '_G.AlexV53Booting = nil; ' ..
+            '_G.AlexV53Active = nil; ' ..
             'loadstring(game:HttpGet("' .. AUTO_EXECUTE_URL .. '"))()'
         )
     end)
 end
-
-_G.AlexSlashRunning = false
-_G.AlexFarmRunning = false
-_G.AlexCollectRunning = false
-_G.AlexEquipPetRunning = false
-
-task.wait(0.2)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -2305,9 +2324,10 @@ Close.MouseButton1Click:Connect(function()
 
     CollectingNow = false
 
-    _G.Alex13Teleport = nil
-
-    Gui:Destroy()
+_G.Alex13Teleport = nil
+_G.AlexV53Active = nil
+_G.AlexV53Booting = nil
+Gui:Destroy()
 end)
 
 --========================================================
@@ -2379,6 +2399,8 @@ StartEquipPetLoop()
 RequestSaveConfig()
 
 print("====================================")
+_G.AlexV53Active = true
+_G.AlexV53Booting = nil
 print("[ALEXANDRIA] V5.3 FULL READY")
 print("[ALEXANDRIA] AUTO LOAD CONFIG READY")
 print("[ALEXANDRIA] AUTO SAVE CONFIG READY")
