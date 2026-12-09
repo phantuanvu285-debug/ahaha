@@ -1,1395 +1,448 @@
 --========================================================
--- ALEXANDRIA - BEAM AND STEAL AN EGG
--- FULL AUTO FARM + AUTO COLLECT
--- AUTO EQUIP LASER + AUTO TELEPORT + HIDDEN AUTO HIT
--- AUTO COLLECT WILD CREATURES + MULTI RARITY + INCOME
--- AUTO LOAD CONFIG + AUTO SAVE CONFIG
+-- AUTO EGG FARM V1 - SLAM TELEPORT METHOD
+-- ZONE 1-3: ORIGINAL DIRECT TELEPORT
+-- ZONE 4-15: ZONESTAGE + SAFETELEPORT + REQUESTAREA
+-- AUTO SHOOT + SINGLE ZONE
 --========================================================
 
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 local CoreGui = game:GetService("CoreGui")
-local HttpService = game:GetService("HttpService")
+local UIS = game:GetService("UserInputService")
 
 local Player = Players.LocalPlayer
-local Backpack = Player:WaitForChild("Backpack")
-local Live = workspace:WaitForChild("Live")
-local EggsFolder = Live:WaitForChild("Eggs")
-local CreaturesFolder = Live:WaitForChild("Creatures")
-local Remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("HammerHit")
-
---========================================================
--- CONFIG FILE
---========================================================
-
-local CONFIG_FILE = "AlexandriaBeamFarm_Config.json"
-
-local AutoLoadEnabled = true
-local AutoSaveEnabled = true
-
---========================================================
--- ZONES / RARITIES
---========================================================
+local ZonesFolder = Workspace:WaitForChild("Map"):WaitForChild("Wild")
 
 local Zones = {
-    "Meadow",
-    "Desert Canyon",
-    "Safari Savanna",
-    "Frozen Peaks",
-    "Enchanted Grove",
-    "Haunted Caves",
-    "Jurassic Jungle",
-    "Dragon Volcano",
-    "Candy Land",
-    "Ocean Reef",
-    "Crystal Caverns",
-    "Cloud Kingdom"
+    "Forest","Desert","Snowy","Candy","Swamp",
+    "Ocean","Volcano","Blossom","Fantasy","PlanetX",
+    "PirateCove","Galaxy","Graveyard","FairyCastle","Olympus"
 }
 
-local Rarities = {
-    "Common",
-    "Uncommon",
-    "Rare",
-    "Epic",
-    "Legendary",
-    "Mythic",
-    "Secret",
-    "Cosmic",
-    "Omega"
+--========================================================
+-- ZONE STAGE - TỌA ĐỘ ĐÃ SCAN
+--========================================================
+
+local ZoneStage = {
+    Candy       = Vector3.new(0.42,39.81,-565.28),
+    Swamp       = Vector3.new(5.82,39.86,-853.07),
+    Ocean       = Vector3.new(-7.35,38.74,-1167.27),
+    Volcano     = Vector3.new(7.09,39.27,-1523.72),
+    Blossom     = Vector3.new(6.65,38.52,-1931.10),
+    Fantasy     = Vector3.new(3.46,33.40,-4761.01),
+    PlanetX     = Vector3.new(0.65,67.84,-2945.09),
+    PirateCove  = Vector3.new(3.14,37.55,-6236.51),
+    Galaxy      = Vector3.new(-24.77,40.00,-2422.51),
+    Graveyard   = Vector3.new(1.57,100.20,-3533.77),
+    FairyCastle = Vector3.new(0.01,38.17,-4102.15),
+    Olympus     = Vector3.new(0.96,75.69,-5461.47)
 }
 
-local SelectedZone = 1
+local SelectedZone = "Forest"
 local Running = false
-local CurrentEgg = nil
-local Minimized = false
-
-local AutoCollectRunning = false
-local Collecting = false
-
-local SavedReturnCFrame = CFrame.new(
-    4.416449069976807,
-    2.6982033252716064,
-    24.633699417114258
-)
-
-local SelectedRarities = {
-    Common = true,
-    Uncommon = false,
-    Rare = false,
-    Epic = false,
-    Legendary = false,
-    Mythic = false,
-    Secret = false,
-    Cosmic = false,
-    Omega = false
-}
-
--- Egg filter is separate from the Auto Collect pet rarity filter.
--- Default all ON to preserve the old Auto Farm behavior.
-local SelectedEggRarities = {
-    Common = true,
-    Uncommon = true,
-    Rare = true,
-    Epic = true,
-    Legendary = true,
-    Mythic = true,
-    Secret = true,
-    Cosmic = true,
-    Omega = true
-}
-
-local MinimumIncome = 0
-local LastAttempt = {}
-
-local SwingCooldown = 0.8
+local CurrentTarget = nil
+local ToolFx = nil
+local LastStageTime = {}
 
 --========================================================
--- CONFIG SAVE / LOAD
+-- GET TOOLFX
 --========================================================
 
-local function HasFileFunctions()
-    return type(readfile) == "function"
-        and type(writefile) == "function"
-        and type(isfile) == "function"
-end
+local function GetToolFx()
+    local gui = Player:WaitForChild("PlayerGui"):FindFirstChild("SAPGui")
+    if not gui then return nil end
 
-local function SaveConfig()
-    if not HasFileFunctions() then
-        warn("[Alexandria] Executor does not support file functions.")
-        return false
-    end
+    local autoShoot = gui:FindFirstChild("AutoShoot")
+    local button = autoShoot and autoShoot:FindFirstChild("Button")
 
-    local data = {
-        Version = 1,
-        SelectedZone = SelectedZone,
-        SelectedRarities = SelectedRarities,
-        SelectedEggRarities = SelectedEggRarities,
-        MinimumIncome = MinimumIncome,
-        Running = Running,
-        AutoCollectRunning = AutoCollectRunning,
-        AutoLoadEnabled = AutoLoadEnabled,
-        AutoSaveEnabled = AutoSaveEnabled
-    }
+    if not button or not getconnections then return nil end
 
-    local success, result = pcall(function()
-        writefile(CONFIG_FILE, HttpService:JSONEncode(data))
+    local ok, connections = pcall(function()
+        return getconnections(button.MouseButton1Click)
     end)
 
-    if not success then
-        warn("[Alexandria] Save failed:", result)
-        return false
-    end
+    if not ok or not connections then return nil end
 
-    print("[Alexandria] Config saved.")
-    return true
-end
+    for _, connection in ipairs(connections) do
+        if connection.Function then
+            local success, upvalues = pcall(function()
+                return debug.getupvalues(connection.Function)
+            end)
 
-local function ReadConfig()
-    if not HasFileFunctions() then
-        warn("[Alexandria] Executor does not support file functions.")
-        return nil
-    end
+            if success and upvalues then
+                local candidate = upvalues[3]
 
-    local exists = false
-
-    pcall(function()
-        exists = isfile(CONFIG_FILE)
-    end)
-
-    if not exists then
-        return nil
-    end
-
-    local success, result = pcall(function()
-        return HttpService:JSONDecode(readfile(CONFIG_FILE))
-    end)
-
-    if not success or type(result) ~= "table" then
-        warn("[Alexandria] Config file is invalid.")
-        return nil
-    end
-
-    return result
-end
-
-pcall(function()
-    if getgc then
-        for _, obj in ipairs(getgc(true)) do
-            if type(obj) == "table" then
-                local value = rawget(obj, "SwingCooldown")
-                if type(value) == "number" and value > 0 then
-                    SwingCooldown = value
-                    break
+                if type(candidate) == "table"
+                    and type(candidate.auto) == "function"
+                    and type(candidate.setAuto) == "function" then
+                    return candidate
                 end
             end
         end
     end
-end)
 
-local function GetHitCooldown()
-    local cooldown = SwingCooldown
+    return nil
+end
 
-    if Player:GetAttribute("Pass_x2Swing") then
-        cooldown = cooldown * 0.5
+ToolFx = GetToolFx()
+
+local function SetAutoShoot(state)
+    if not ToolFx then
+        ToolFx = GetToolFx()
     end
 
-    return math.max(cooldown, 0.05)
-end
+    if not ToolFx then return false end
 
---========================================================
--- GUI CLEANUP
---========================================================
-
-pcall(function()
-    local old = CoreGui:FindFirstChild("AlexandriaBeamFarm")
-    if old then
-        old:Destroy()
-    end
-end)
-
-local Gui = Instance.new("ScreenGui")
-Gui.Name = "AlexandriaBeamFarm"
-Gui.ResetOnSpawn = false
-Gui.Parent = CoreGui
-
-local function Make(class, parent, properties)
-    local obj = Instance.new(class)
-
-    for k, v in pairs(properties) do
-        obj[k] = v
-    end
-
-    obj.Parent = parent
-    return obj
-end
-
-local function Round(obj, radius)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, radius)
-    c.Parent = obj
-end
-
-local function NewButton(parent, text, position, size)
-    local b = Make("TextButton", parent, {
-        Position = position,
-        Size = size,
-        BackgroundColor3 = Color3.fromRGB(43, 45, 58),
-        Text = text,
-        TextColor3 = Color3.fromRGB(235, 235, 240),
-        TextSize = 13,
-        Font = Enum.Font.GothamBold,
-        BorderSizePixel = 0,
-        AutoButtonColor = true
-    })
-
-    Round(b, 7)
-    return b
-end
-
---========================================================
--- MAIN WINDOW
---========================================================
-
-local Main = Make("Frame", Gui, {
-    Name = "Main",
-    Size = UDim2.new(0, 570, 0, 500),
-    Position = UDim2.new(0.5, -285, 0.5, -250),
-    BackgroundColor3 = Color3.fromRGB(20, 21, 28),
-    BorderSizePixel = 0
-})
-Round(Main, 12)
-
-local Stroke = Instance.new("UIStroke")
-Stroke.Color = Color3.fromRGB(65, 68, 85)
-Stroke.Thickness = 1
-Stroke.Parent = Main
-
-local Header = Make("Frame", Main, {
-    Size = UDim2.new(1, 0, 0, 45),
-    BackgroundColor3 = Color3.fromRGB(29, 30, 40),
-    BorderSizePixel = 0
-})
-Round(Header, 12)
-
-Make("TextLabel", Header, {
-    Position = UDim2.new(0, 15, 0, 0),
-    Size = UDim2.new(0, 280, 1, 0),
-    BackgroundTransparency = 1,
-    Text = "Λ ALEXANDRIA",
-    TextColor3 = Color3.fromRGB(235, 235, 245),
-    TextSize = 18,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left
-})
-
-local Minimize = NewButton(
-    Header,
-    "—",
-    UDim2.new(1, -75, 0, 7),
-    UDim2.new(0, 28, 0, 28)
-)
-
-local Close = NewButton(
-    Header,
-    "X",
-    UDim2.new(1, -40, 0, 7),
-    UDim2.new(0, 28, 0, 28)
-)
-Close.BackgroundColor3 = Color3.fromRGB(150, 55, 65)
-
---========================================================
--- SIDEBAR / PAGES
---========================================================
-
-local Sidebar = Make("Frame", Main, {
-    Position = UDim2.new(0, 0, 0, 45),
-    Size = UDim2.new(0, 125, 1, -45),
-    BackgroundColor3 = Color3.fromRGB(25, 26, 35),
-    BorderSizePixel = 0
-})
-
-local Content = Make("Frame", Main, {
-    Position = UDim2.new(0, 135, 0, 55),
-    Size = UDim2.new(1, -145, 1, -65),
-    BackgroundTransparency = 1
-})
-
-local Pages = {}
-
-local function CreatePage(name)
-    local page = Make("Frame", Content, {
-        Name = name,
-        Size = UDim2.new(1, 0, 1, 0),
-        BackgroundTransparency = 1,
-        Visible = false
-    })
-
-    Pages[name] = page
-    return page
-end
-
-local SettingsPage = CreatePage("Settings")
-local FarmPage = CreatePage("Farm")
-
-local function SwitchPage(name)
-    for pageName, page in pairs(Pages) do
-        page.Visible = pageName == name
-    end
-end
-
-local SettingsTab = NewButton(
-    Sidebar,
-    "SETTINGS",
-    UDim2.new(0, 10, 0, 15),
-    UDim2.new(1, -20, 0, 38)
-)
-
-local FarmTab = NewButton(
-    Sidebar,
-    "FARM",
-    UDim2.new(0, 10, 0, 60),
-    UDim2.new(1, -20, 0, 38)
-)
-
-SettingsTab.MouseButton1Click:Connect(function()
-    SwitchPage("Settings")
-end)
-
-FarmTab.MouseButton1Click:Connect(function()
-    SwitchPage("Farm")
-end)
-
---========================================================
--- SETTINGS PAGE
---========================================================
-
-Make("TextLabel", SettingsPage, {
-    Size = UDim2.new(1, 0, 0, 35),
-    BackgroundTransparency = 1,
-    Text = "CONFIGURATION",
-    TextColor3 = Color3.fromRGB(240, 240, 250),
-    TextSize = 18,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left
-})
-
-Make("TextLabel", SettingsPage, {
-    Position = UDim2.new(0, 0, 0, 40),
-    Size = UDim2.new(1, 0, 0, 35),
-    BackgroundTransparency = 1,
-    Text = "Manage your farm configuration",
-    TextColor3 = Color3.fromRGB(165, 168, 185),
-    TextSize = 12,
-    Font = Enum.Font.Gotham,
-    TextXAlignment = Enum.TextXAlignment.Left
-})
-
-local AutoLoadButton = NewButton(
-    SettingsPage,
-    "AUTO LOAD CONFIG: ON",
-    UDim2.new(0, 0, 0, 90),
-    UDim2.new(0, 230, 0, 40)
-)
-
-local AutoSaveButton = NewButton(
-    SettingsPage,
-    "AUTO SAVE CONFIG: ON",
-    UDim2.new(0, 0, 0, 140),
-    UDim2.new(0, 230, 0, 40)
-)
-
-local SaveButton = NewButton(
-    SettingsPage,
-    "SAVE CONFIG",
-    UDim2.new(0, 0, 0, 205),
-    UDim2.new(0, 150, 0, 40)
-)
-SaveButton.BackgroundColor3 = Color3.fromRGB(35, 105, 75)
-
-local LoadButton = NewButton(
-    SettingsPage,
-    "LOAD CONFIG",
-    UDim2.new(0, 165, 0, 205),
-    UDim2.new(0, 150, 0, 40)
-)
-LoadButton.BackgroundColor3 = Color3.fromRGB(55, 85, 145)
-
-local ConfigInfo = Make("TextLabel", SettingsPage, {
-    Position = UDim2.new(0, 0, 0, 265),
-    Size = UDim2.new(1, 0, 0, 60),
-    BackgroundTransparency = 1,
-    Text = "File: " .. CONFIG_FILE .. "\nConfig is stored in executor files.",
-    TextColor3 = Color3.fromRGB(165, 168, 185),
-    TextSize = 12,
-    Font = Enum.Font.Gotham,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Top
-})
-
-local function UpdateConfigButtons()
-    AutoLoadButton.Text = "AUTO LOAD CONFIG: "
-        .. (AutoLoadEnabled and "ON" or "OFF")
-
-    AutoSaveButton.Text = "AUTO SAVE CONFIG: "
-        .. (AutoSaveEnabled and "ON" or "OFF")
-
-    AutoLoadButton.BackgroundColor3 = AutoLoadEnabled
-        and Color3.fromRGB(35, 105, 75)
-        or Color3.fromRGB(43, 45, 58)
-
-    AutoSaveButton.BackgroundColor3 = AutoSaveEnabled
-        and Color3.fromRGB(35, 105, 75)
-        or Color3.fromRGB(43, 45, 58)
-end
-
---========================================================
--- FARM PAGE
---========================================================
-
-Make("TextLabel", FarmPage, {
-    Size = UDim2.new(1, 0, 0, 30),
-    BackgroundTransparency = 1,
-    Text = "AUTO FARM",
-    TextColor3 = Color3.fromRGB(240, 240, 250),
-    TextSize = 17,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left
-})
-
-local FarmButton = NewButton(
-    FarmPage,
-    "AUTO FARM: OFF",
-    UDim2.new(0, 0, 0, 38),
-    UDim2.new(0, 190, 0, 38)
-)
-
-local ZoneButton = NewButton(
-    FarmPage,
-    "ZONE: 1 - Meadow",
-    UDim2.new(0, 0, 0, 82),
-    UDim2.new(0, 230, 0, 35)
-)
-
-local ZoneList = Make("ScrollingFrame", FarmPage, {
-    Position = UDim2.new(0, 0, 0, 120),
-    Size = UDim2.new(0, 230, 0, 145),
-    BackgroundColor3 = Color3.fromRGB(27, 28, 37),
-    BorderSizePixel = 0,
-    ScrollBarThickness = 4,
-    CanvasSize = UDim2.new(0, 0, 0, #Zones * 34),
-    Visible = false,
-    ZIndex = 5
-})
-
-local ZoneLayout = Instance.new("UIListLayout")
-ZoneLayout.Padding = UDim.new(0, 3)
-ZoneLayout.Parent = ZoneList
-
---========================================================
--- EGG RARITY FILTER
---========================================================
-
-local EggRarityButton = NewButton(
-    FarmPage,
-    "EGG RARITIES: ALL ▼",
-    UDim2.new(0, 0, 0, 124),
-    UDim2.new(0, 230, 0, 34)
-)
-
-local EggRarityList = Make("ScrollingFrame", FarmPage, {
-    Position = UDim2.new(0, 0, 0, 161),
-    Size = UDim2.new(0, 230, 0, 150),
-    BackgroundColor3 = Color3.fromRGB(27, 28, 37),
-    BorderSizePixel = 0,
-    ScrollBarThickness = 4,
-    CanvasSize = UDim2.new(0, 0, 0, (#Rarities + 2) * 31),
-    Visible = false,
-    ZIndex = 30
-})
-Round(EggRarityList, 7)
-
-local EggRarityLayout = Instance.new("UIListLayout")
-EggRarityLayout.Padding = UDim.new(0, 2)
-EggRarityLayout.Parent = EggRarityList
-
-local EggRarityButtons = {}
-
-local function UpdateEggRarityButton()
-    local count = 0
-    for _, rarity in ipairs(Rarities) do
-        if SelectedEggRarities[rarity] then
-            count = count + 1
-        end
-    end
-
-    EggRarityButton.Text = count == #Rarities
-        and "EGG RARITIES: ALL ▼"
-        or ("EGG RARITIES: " .. count .. " SELECTED ▼")
-end
-
-local function UpdateEggRarityButtons()
-    for _, rarity in ipairs(Rarities) do
-        local button = EggRarityButtons[rarity]
-        if button then
-            local selected = SelectedEggRarities[rarity]
-            button.Text = (selected and "✓  " or "□  ") .. rarity
-            button.BackgroundColor3 = selected
-                and Color3.fromRGB(35, 105, 75)
-                or Color3.fromRGB(43, 45, 58)
-        end
-    end
-    UpdateEggRarityButton()
-end
-
-local EggSelectAllButton = NewButton(
-    EggRarityList,
-    "SELECT ALL",
-    UDim2.new(),
-    UDim2.new(1, -5, 0, 28)
-)
-EggSelectAllButton.ZIndex = 31
-EggSelectAllButton.MouseButton1Click:Connect(function()
-    for _, rarity in ipairs(Rarities) do
-        SelectedEggRarities[rarity] = true
-    end
-    UpdateEggRarityButtons()
-    if AutoSaveEnabled then SaveConfig() end
-end)
-
-local EggClearAllButton = NewButton(
-    EggRarityList,
-    "CLEAR ALL",
-    UDim2.new(),
-    UDim2.new(1, -5, 0, 28)
-)
-EggClearAllButton.ZIndex = 31
-EggClearAllButton.MouseButton1Click:Connect(function()
-    for _, rarity in ipairs(Rarities) do
-        SelectedEggRarities[rarity] = false
-    end
-    UpdateEggRarityButtons()
-    if AutoSaveEnabled then SaveConfig() end
-end)
-
-for _, rarity in ipairs(Rarities) do
-    local button = NewButton(
-        EggRarityList,
-        "",
-        UDim2.new(),
-        UDim2.new(1, -5, 0, 28)
-    )
-    button.ZIndex = 31
-    EggRarityButtons[rarity] = button
-
-    button.MouseButton1Click:Connect(function()
-        SelectedEggRarities[rarity] = not SelectedEggRarities[rarity]
-        UpdateEggRarityButtons()
-        if AutoSaveEnabled then SaveConfig() end
+    return pcall(function()
+        ToolFx.setAuto(state)
     end)
 end
 
-UpdateEggRarityButtons()
-
-EggRarityButton.MouseButton1Click:Connect(function()
-    EggRarityList.Visible = not EggRarityList.Visible
-    if EggRarityList.Visible then
-        ZoneList.Visible = false
+local function IsAutoShoot()
+    if not ToolFx then
+        ToolFx = GetToolFx()
     end
-end)
 
---========================================================
--- AUTO COLLECT SECTION
---========================================================
+    if not ToolFx then return false end
 
-Make("Frame", FarmPage, {
-    Position = UDim2.new(0, 0, 0, 175),
-    Size = UDim2.new(1, 0, 0, 1),
-    BackgroundColor3 = Color3.fromRGB(65, 68, 85),
-    BorderSizePixel = 0
-})
-
-Make("TextLabel", FarmPage, {
-    Position = UDim2.new(0, 0, 0, 185),
-    Size = UDim2.new(1, 0, 0, 28),
-    BackgroundTransparency = 1,
-    Text = "AUTO COLLECT",
-    TextColor3 = Color3.fromRGB(240, 240, 250),
-    TextSize = 16,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left
-})
-
-local CollectButton = NewButton(
-    FarmPage,
-    "AUTO COLLECT: OFF",
-    UDim2.new(0, 0, 0, 220),
-    UDim2.new(0, 190, 0, 38)
-)
-
-local RarityButton = NewButton(
-    FarmPage,
-    "SELECT RARITIES ▼",
-    UDim2.new(0, 205, 0, 220),
-    UDim2.new(0, 195, 0, 38)
-)
-
-local IncomeBox = Make("TextBox", FarmPage, {
-    Position = UDim2.new(0, 0, 0, 270),
-    Size = UDim2.new(0, 190, 0, 36),
-    BackgroundColor3 = Color3.fromRGB(43, 45, 58),
-    Text = "0",
-    PlaceholderText = "Income: 1K / 1M / 1B",
-    PlaceholderColor3 = Color3.fromRGB(145, 148, 160),
-    TextColor3 = Color3.fromRGB(255, 255, 255),
-    TextSize = 13,
-    Font = Enum.Font.Gotham,
-    ClearTextOnFocus = false
-})
-Round(IncomeBox, 7)
-
-Make("TextLabel", FarmPage, {
-    Position = UDim2.new(0, 205, 0, 270),
-    Size = UDim2.new(0, 195, 0, 36),
-    BackgroundTransparency = 1,
-    Text = "MINIMUM INCOME / S",
-    TextColor3 = Color3.fromRGB(165, 168, 185),
-    TextSize = 12,
-    Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Left
-})
-
---========================================================
--- ZONE DROPDOWN
---========================================================
-
-for i, zone in ipairs(Zones) do
-    local button = NewButton(
-        ZoneList,
-        "ZONE " .. i .. " - " .. zone,
-        UDim2.new(),
-        UDim2.new(1, -5, 0, 30)
-    )
-
-    button.ZIndex = 6
-
-    button.MouseButton1Click:Connect(function()
-        SelectedZone = i
-        ZoneButton.Text = "ZONE: " .. i .. " - " .. zone
-        ZoneList.Visible = false
-
-        if AutoSaveEnabled then
-            SaveConfig()
-        end
+    local ok, result = pcall(function()
+        return ToolFx.auto()
     end)
+
+    return ok and result == true
 end
 
-ZoneButton.MouseButton1Click:Connect(function()
-    ZoneList.Visible = not ZoneList.Visible
-    if ZoneList.Visible then
-        EggRarityList.Visible = false
-    end
-end)
-
 --========================================================
--- RARITY DROPDOWN
+-- CHARACTER - GIỐNG MẪU ALEXANDRIA
 --========================================================
 
-local RarityList = Make("ScrollingFrame", FarmPage, {
-    Position = UDim2.new(0, 205, 0, 261),
-    Size = UDim2.new(0, 195, 0, 145),
-    BackgroundColor3 = Color3.fromRGB(27, 28, 37),
-    BorderSizePixel = 0,
-    ScrollBarThickness = 4,
-    CanvasSize = UDim2.new(0, 0, 0, #Rarities * 32),
-    Visible = false,
-    ZIndex = 20
-})
-Round(RarityList, 7)
-
-local RarityLayout = Instance.new("UIListLayout")
-RarityLayout.Padding = UDim.new(0, 2)
-RarityLayout.Parent = RarityList
-
-local RarityButtons = {}
-
-local function UpdateRarityButton()
-    local count = 0
-
-    for _, rarity in ipairs(Rarities) do
-        if SelectedRarities[rarity] then
-            count = count + 1
-        end
-    end
-
-    RarityButton.Text = "RARITIES: " .. count .. " SELECTED ▼"
-end
-
-local function UpdateRarityButtons()
-    for _, rarity in ipairs(Rarities) do
-        local button = RarityButtons[rarity]
-
-        if button then
-            local selected = SelectedRarities[rarity]
-
-            button.Text = (selected and "✓  " or "□  ") .. rarity
-            button.BackgroundColor3 = selected
-                and Color3.fromRGB(35, 105, 75)
-                or Color3.fromRGB(43, 45, 58)
-        end
-    end
-
-    UpdateRarityButton()
-end
-
-for _, rarity in ipairs(Rarities) do
-    local button = NewButton(
-        RarityList,
-        "",
-        UDim2.new(),
-        UDim2.new(1, -5, 0, 29)
-    )
-
-    button.ZIndex = 21
-    RarityButtons[rarity] = button
-
-    button.MouseButton1Click:Connect(function()
-        SelectedRarities[rarity] = not SelectedRarities[rarity]
-
-        UpdateRarityButtons()
-
-        if AutoSaveEnabled then
-            SaveConfig()
-        end
-    end)
-end
-
-UpdateRarityButtons()
-
-RarityButton.MouseButton1Click:Connect(function()
-    RarityList.Visible = not RarityList.Visible
-    if RarityList.Visible then
-        ZoneList.Visible = false
-        EggRarityList.Visible = false
-    end
-end)
-
---========================================================
--- CHARACTER FUNCTIONS
---========================================================
-
-local function GetCharacter()
+local function getCharacter()
     return Player.Character
 end
 
-local function GetRoot()
-    local character = GetCharacter()
+local function getHRP()
+    local character = getCharacter()
     return character and character:FindFirstChild("HumanoidRootPart")
 end
 
+local function clearVelocity(root)
+    if not root then return end
+
+    pcall(function()
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        root.Velocity = Vector3.zero
+        root.RotVelocity = Vector3.zero
+    end)
+end
+
 --========================================================
--- AUTO EQUIP LASER
+-- SAFE TELEPORT - COPY CƠ CHẾ MẪU
 --========================================================
 
-local function EquipLaser()
-    local character = GetCharacter()
+local function safeTeleport(destination)
+    if not destination then return false end
 
-    if not character then
+    local character = getCharacter()
+    local root = getHRP()
+
+    if not character or not root then return false end
+
+    local wasAnchored = root.Anchored
+    clearVelocity(root)
+
+    local success = pcall(function()
+        character:PivotTo(destination)
+    end)
+
+    task.wait(0.15)
+
+    character = getCharacter()
+    root = getHRP()
+
+    if root and root.Parent then
+        pcall(function()
+            root.Anchored = wasAnchored
+        end)
+
+        clearVelocity(root)
+    end
+
+    if not success or not root then
         return false
     end
 
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    return (root.Position - destination.Position).Magnitude <= 30
+end
 
-    if not humanoid then
-        return false
+--========================================================
+-- REQUEST AREA - GIỐNG MẪU
+--========================================================
+
+local function requestArea(position)
+    if not position then return end
+
+    pcall(function()
+        Player:RequestStreamAroundAsync(position,3)
+    end)
+end
+
+--========================================================
+-- EGG HELPERS
+--========================================================
+
+local function getEggPart(egg)
+    if not egg then return nil end
+
+    if egg:IsA("BasePart") then
+        return egg
     end
 
-    for _, tool in ipairs(character:GetChildren()) do
-        if tool:IsA("Tool") then
-            if tool:GetAttribute("Kind") == "Hammer"
-                or tool.Name:lower():find("laser") then
-                return true
+    if egg:IsA("Model") and egg.PrimaryPart then
+        return egg.PrimaryPart
+    end
+
+    return egg:FindFirstChildWhichIsA("BasePart",true)
+end
+
+local function getEggPos(egg)
+    if not egg or not egg.Parent then return nil end
+
+    local ok, cf = pcall(function()
+        return egg:GetPivot()
+    end)
+
+    if ok and cf then
+        return cf.Position
+    end
+
+    local part = getEggPart(egg)
+    return part and part.Position
+end
+
+local function getZoneEggs(zoneName)
+    local results = {}
+
+    for _, egg in ipairs(ZonesFolder:GetChildren()) do
+        if egg:IsA("Model") then
+            local zone = egg:GetAttribute("Zone")
+            local eggName = egg:GetAttribute("EggName")
+            local hp = tonumber(egg:GetAttribute("HP"))
+
+            if zone == zoneName
+                and type(eggName) == "string"
+                and eggName ~= ""
+                and hp and hp > 0
+                and getEggPart(egg) then
+
+                table.insert(results,egg)
             end
         end
     end
 
-    local backpack = Player:FindFirstChildOfClass("Backpack")
-
-    if not backpack then
-        return false
-    end
-
-    for _, tool in ipairs(backpack:GetChildren()) do
-        if tool:IsA("Tool") then
-            if tool:GetAttribute("Kind") == "Hammer"
-                or tool.Name:lower():find("laser") then
-
-                local success = pcall(function()
-                    humanoid:EquipTool(tool)
-                end)
-
-                task.wait(0.3)
-                return success
-            end
-        end
-    end
-
-    return false
+    return results
 end
 
---========================================================
--- EGG VALIDATION
---========================================================
+local function findNearestEgg(zoneName)
+    local root = getHRP()
+    if not root then return nil end
 
-local function IsValidEgg(egg)
-    if not egg or not egg.Parent then
-        return false
-    end
-
-    if egg:GetAttribute("Hatching") then
-        return false
-    end
-
-    local reservedFor = egg:GetAttribute("ReservedFor")
-    local reservedUntil = egg:GetAttribute("ReservedUntil") or 0
-
-    if reservedFor
-        and reservedFor ~= Player.UserId
-        and workspace:GetServerTimeNow() < reservedUntil then
-        return false
-    end
-
-    local zone = tonumber(egg:GetAttribute("Zone"))
-
-    if zone ~= SelectedZone then
-        return false
-    end
-
-    local eggRarity = tostring(egg:GetAttribute("Rarity") or "")
-    if not SelectedEggRarities[eggRarity] then
-        return false
-    end
-
-    local hp = tonumber(egg:GetAttribute("HP"))
-
-    if hp and hp <= 0 then
-        return false
-    end
-
-    return true
-end
-
-local function FindNearestEgg()
-    local root = GetRoot()
-
-    if not root then
-        return nil
-    end
-
-    local nearest = nil
+    local eggs = getZoneEggs(zoneName)
+    local nearest
     local nearestDistance = math.huge
 
-    for _, egg in ipairs(EggsFolder:GetChildren()) do
-        if IsValidEgg(egg) then
-            local success, position = pcall(function()
-                return egg:GetPivot().Position
-            end)
+    for _, egg in ipairs(eggs) do
+        local pos = getEggPos(egg)
 
-            if success then
-                local distance = (root.Position - position).Magnitude
+        if pos then
+            local distance = (root.Position-pos).Magnitude
 
-                if distance < nearestDistance then
-                    nearestDistance = distance
-                    nearest = egg
-                end
+            if distance < nearestDistance then
+                nearestDistance = distance
+                nearest = egg
             end
         end
     end
 
-    return nearest
+    return nearest, nearestDistance
 end
 
-local function TeleportToEgg(egg)
-    local root = GetRoot()
+--========================================================
+-- SAFE EGG POSITION - GIỐNG MẪU
+--========================================================
+
+local function getSafeEggCFrame(egg)
+    if not egg or not egg.Parent then return nil end
+
+    local pos = getEggPos(egg)
+    if not pos then return nil end
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+
+    local exclude = {egg}
+    local character = getCharacter()
+
+    if character then
+        table.insert(exclude,character)
+    end
+
+    params.FilterDescendantsInstances = exclude
+
+    local result = Workspace:Raycast(
+        pos+Vector3.new(0,35,0),
+        Vector3.new(0,-120,0),
+        params
+    )
+
+    local targetY = result and result.Position.Y+4.5 or pos.Y+6
+    local targetPosition = Vector3.new(pos.X,targetY,pos.Z)
+
+    local root = getHRP()
+    local rotation = root and root.CFrame.Rotation or CFrame.identity
+
+    return CFrame.new(targetPosition)*rotation
+end
+
+--========================================================
+-- ZONE STAGE - ADAPT TỪ MẪU ALEXANDRIA
+--========================================================
+
+local function getStagePosition(zoneName)
+    return ZoneStage[zoneName]
+end
+
+local function stageZone(zoneName)
+    if not Running then return false end
+
+    local now = os.clock()
+
+    if LastStageTime[zoneName]
+        and now-LastStageTime[zoneName] < 1.5 then
+        return false
+    end
+
+    LastStageTime[zoneName] = now
+
+    local position = getStagePosition(zoneName)
+
+    if not position then
+        return false
+    end
+
+    -- BƯỚC 1: TELEPORT TỚI ĐIỂM TRUNG GIAN
+    local success = safeTeleport(CFrame.new(position))
+
+    if not success then
+        return false
+    end
+
+    -- BƯỚC 2: REQUEST STREAM BẤT ĐỒNG BỘ
+    task.spawn(requestArea,position)
+
+    -- BƯỚC 3: CHỜ ZONE LOAD, QUÉT TRỨNG LIÊN TỤC
+    local start = os.clock()
+
+    repeat
+        task.wait(0.05)
+
+        if not Running then
+            return false
+        end
+
+        local eggs = getZoneEggs(zoneName)
+
+        if #eggs > 0 then
+            return true
+        end
+
+    until os.clock()-start >= 8 or not Running
+
+    return #getZoneEggs(zoneName) > 0
+end
+
+--========================================================
+-- ORIGINAL TELEPORT - ZONE 1-3
+--========================================================
+
+local function originalTeleportToEgg(egg)
+    local root = getHRP()
 
     if not root or not egg or not egg.Parent then
         return false
     end
 
-    local success, position = pcall(function()
-        return egg:GetPivot().Position
-    end)
+    local part = getEggPart(egg)
+    if not part then return false end
 
-    if not success then
-        return false
-    end
-
-    local targetPosition = position + Vector3.new(0, 3, 8)
-    root.CFrame = CFrame.lookAt(targetPosition, position)
-
-    task.wait(0.4)
-    return true
-end
-
---========================================================
--- HIDDEN AUTO HIT
---========================================================
-
-local function HitEgg(egg)
-    if not IsValidEgg(egg) then
-        return false
-    end
-
-    local character = GetCharacter()
-    local root = GetRoot()
-
-    if not character or not root then
-        return false
-    end
-
-    local tool = character:FindFirstChildOfClass("Tool")
-
-    if not tool or tool:GetAttribute("Kind") ~= "Hammer" then
-        return false
-    end
-
-    local success, position = pcall(function()
-        return egg:GetBoundingBox().Position
-    end)
-
-    if not success then
-        return false
-    end
-
-    local laserRange = nil
-
-    pcall(function()
-        if getgc then
-            for _, obj in ipairs(getgc(true)) do
-                if type(obj) == "table" then
-                    local value = rawget(obj, "LaserRange")
-
-                    if type(value) == "number" then
-                        laserRange = value
-                        break
-                    end
-                end
-            end
-        end
-    end)
-
-    local radius = tonumber(egg:GetAttribute("Radius")) or 0
-
-    if laserRange and (position - root.Position).Magnitude
-        > laserRange + radius then
-        return false
-    end
-
-    local lookPosition = Vector3.new(
-        position.X,
-        root.Position.Y,
-        position.Z
-    )
-
-    if (lookPosition - root.Position).Magnitude > 0.5 then
-        root.CFrame = CFrame.lookAt(root.Position, lookPosition)
-    end
-
-    local hitSuccess = pcall(function()
-        Remote:FireServer(egg)
-    end)
-
-    return hitSuccess
-end
-
---========================================================
--- INCOME PARSER
---========================================================
-
-local function ParseIncome(text)
-    text = tostring(text or "")
-    text = text:gsub("%s+", "")
-        :gsub(",", "")
-        :upper()
-
-    local number = tonumber(text:match("[%d%.]+"))
-
-    if not number then
-        return nil
-    end
-
-    local suffix = text:match("[A-Z]+$") or ""
-
-    local multipliers = {
-        [""] = 1,
-        K = 1e3,
-        M = 1e6,
-        B = 1e9,
-        T = 1e12,
-        QA = 1e15,
-        QI = 1e18,
-        SX = 1e21,
-        SP = 1e24,
-        OC = 1e27,
-        NO = 1e30,
-        DC = 1e33
-    }
-
-    local multiplier = multipliers[suffix]
-
-    if not multiplier then
-        return nil
-    end
-
-    return number * multiplier
-end
-
-IncomeBox.FocusLost:Connect(function()
-    local parsed = ParseIncome(IncomeBox.Text)
-
-    if parsed then
-        MinimumIncome = parsed
-    else
-        IncomeBox.Text = "0"
-        MinimumIncome = 0
-    end
-
-    if AutoSaveEnabled then
-        SaveConfig()
-    end
-end)
-
---========================================================
--- CREATURE FILTER
---========================================================
-
-local RarityRank = {}
-
-for i, rarity in ipairs(Rarities) do
-    RarityRank[rarity] = i
-end
-
-local function IsEligibleCreature(creature)
-    if not creature or not creature.Parent then
-        return false
-    end
-
-    if not creature:IsA("Model") then
-        return false
-    end
-
-    if creature:GetAttribute("State") ~= "Wild" then
-        return false
-    end
-
-    local rarity = tostring(creature:GetAttribute("Rarity") or "")
-
-    if not RarityRank[rarity] then
-        return false
-    end
-
-    if not SelectedRarities[rarity] then
-        return false
-    end
-
-    local income = tonumber(creature:GetAttribute("Income")) or 0
-
-    if income < MinimumIncome then
-        return false
-    end
-
-    local uid = tostring(creature:GetAttribute("Uid") or "")
-
-    if uid == "" then
-        return false
-    end
-
-    local root = creature:FindFirstChild("Root")
-    local attachment = root and root:FindFirstChild("PromptAttachment")
-    local prompt = attachment and attachment:FindFirstChild("PickUp")
-
-    if not prompt or not prompt:IsA("ProximityPrompt") then
-        return false
-    end
-
-    if not prompt.Enabled then
-        return false
-    end
-
-    return true
-end
-
-local function FindBestCreature()
-    local root = GetRoot()
-
-    if not root then
-        return nil
-    end
-
-    local best = nil
-    local bestDistance = math.huge
-
-    for _, creature in ipairs(CreaturesFolder:GetChildren()) do
-        if IsEligibleCreature(creature) then
-            local uid = tostring(creature:GetAttribute("Uid") or "")
-            local last = LastAttempt[uid] or 0
-
-            if os.clock() - last >= 3 then
-                local success, position = pcall(function()
-                    return creature:GetPivot().Position
-                end)
-
-                if success then
-                    local distance = (root.Position - position).Magnitude
-
-                    if distance < bestDistance then
-                        bestDistance = distance
-                        best = creature
-                    end
-                end
-            end
-        end
-    end
-
-    return best
-end
-
---========================================================
--- PICKUP PROMPT
---========================================================
-
-local function ActivatePickupPrompt(prompt)
-    if not prompt or not prompt.Parent or not prompt.Enabled then
-        return false
-    end
-
-    if typeof(fireproximityprompt) == "function" then
-        local success = pcall(function()
-            fireproximityprompt(prompt, 1)
-        end)
-
-        if success then
-            return true
-        end
-    end
+    local eggPosition = part.Position
+    local targetPosition = eggPosition+Vector3.new(0,0,8)
 
     local success = pcall(function()
-        prompt:InputHoldBegin()
-        task.wait(math.max(prompt.HoldDuration, 0.35) + 0.15)
-        prompt:InputHoldEnd()
+        root.CFrame = CFrame.lookAt(targetPosition,eggPosition)
     end)
 
-    return success
-end
+    if not success then return false end
 
-local function TeleportToCreature(creature)
-    local root = GetRoot()
+    local camera = Workspace.CurrentCamera
 
-    if not root or not creature or not creature.Parent then
-        return false
+    if camera then
+        pcall(function()
+            camera.CFrame = CFrame.lookAt(
+                camera.CFrame.Position,
+                eggPosition
+            )
+        end)
     end
 
-    local success, position = pcall(function()
-        return creature:GetPivot().Position
-    end)
-
-    if not success then
-        return false
-    end
-
-    local target = position + Vector3.new(0, 2, 0)
-
-    root.CFrame = CFrame.lookAt(target, position)
-
-    task.wait(0.25)
-    return true
-end
-
-local function ReturnToSavedPosition()
-    local root = GetRoot()
-
-    if root and SavedReturnCFrame then
-        root.CFrame = SavedReturnCFrame
-        task.wait(0.3)
-    end
-end
-
---========================================================
--- COLLECT ONE CREATURE
---========================================================
-
-local function CollectCreature(creature)
-    if Collecting then
-        return false
-    end
-
-    if not IsEligibleCreature(creature) then
-        return false
-    end
-
-    local uid = tostring(creature:GetAttribute("Uid") or "")
-    local root = GetRoot()
-
-    if not root then
-        return false
-    end
-
-    local creatureRoot = creature:FindFirstChild("Root")
-    local attachment = creatureRoot
-        and creatureRoot:FindFirstChild("PromptAttachment")
-
-    local prompt = attachment and attachment:FindFirstChild("PickUp")
-
-    if not prompt then
-        return false
-    end
-
-    Collecting = true
-    LastAttempt[uid] = os.clock()
-
-    local collected = false
-    local teleported = TeleportToCreature(creature)
-
-    if teleported and creature.Parent and prompt.Parent then
-        ActivatePickupPrompt(prompt)
-
-        local startTime = os.clock()
-
-        while os.clock() - startTime < 2.5 do
-            if not creature.Parent
-                or creature:GetAttribute("State") ~= "Wild"
-                or not prompt.Enabled then
-
-                collected = true
-                break
-            end
-
-            task.wait(0.1)
-        end
-    end
-
-    ReturnToSavedPosition()
-
-    Collecting = false
-    task.wait(0.2)
-
-    return collected
-end
-
---========================================================
--- AUTO EQUIP BEST
---========================================================
-
-local function EquipBestPets()
-    local success, result = pcall(function()
-        local playerGui = Player:FindFirstChild("PlayerGui")
-        if not playerGui then
-            error("PlayerGui not found")
-        end
-
-        local mainGUI = playerGui:FindFirstChild("MainGUI")
-        if not mainGUI then
-            error("MainGUI not found")
-        end
-
-        local frames = mainGUI:FindFirstChild("Frames")
-        local inventory = frames
-            and frames:FindFirstChild("PetsInventory")
-
-        local button = inventory
-            and inventory:FindFirstChild("Equip Best")
-
-        if not button then
-            error("Equip Best button not found")
-        end
-
-        if not getconnections or not debug
-            or not debug.getupvalues then
-            error("Debug functions unavailable")
-        end
-
-        local connections = getconnections(button.Activated)
-
-        for _, connection in ipairs(connections) do
-            local callback = connection.Function
-
-            if type(callback) == "function" then
-                local callbackUps = debug.getupvalues(callback)
-
-                for _, value in pairs(callbackUps) do
-                    if type(value) == "function" then
-                        local info = debug.getinfo(value)
-
-                        if info and tostring(info.source):find("Windows") then
-                            local windowsUps = debug.getupvalues(value)
-
-                            for _, upvalue in pairs(windowsUps) do
-                                if type(upvalue) == "table"
-                                    and type(rawget(upvalue, "Request")) == "function" then
-
-                                    upvalue.Request("EquipBest")
-                                    return true
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-
-        error("Equip Best request not found")
-    end)
-
-    if not success then
-        warn("[Alexandria] Equip Best failed:", result)
-        return false
-    end
-
-    print("[Alexandria] Equip Best requested.")
     return true
 end
 
 --========================================================
--- AUTO COLLECT LOOP
+-- TELEPORT TO EGG
 --========================================================
 
-local function AutoCollectLoop()
-    while AutoCollectRunning do
-        local collectedAny = false
+local function teleportToEgg(egg)
+    if not egg or not egg.Parent then return false end
 
-        -- Nhặt hết pet đang thỏa điều kiện
-        while AutoCollectRunning do
-            local creature = FindBestCreature()
+    local root = getHRP()
+    if not root then return false end
 
-            if not creature then
-                break
-            end
+    local zoneIndex = table.find(Zones,SelectedZone) or 1
 
-            if CollectCreature(creature) then
-                collectedAny = true
-            end
+    -- ZONE 1-3: GIỮ NGUYÊN TELEPORT CŨ
+    if zoneIndex <= 3 then
+        return originalTeleportToEgg(egg)
+    end
 
-            task.wait(0.15)
+    local eggPos = getEggPos(egg)
+    if not eggPos then return false end
+
+    local distance = (root.Position-eggPos).Magnitude
+
+    -- ZONE 4-15: NẾU QUÁ XA THÌ STAGE TRƯỚC
+    if distance > 500 then
+        if not stageZone(SelectedZone) then
+            return false
         end
 
-        -- Chờ thêm để chắc chắn không còn pet cần nhặt
-        if collectedAny and AutoCollectRunning then
-            task.wait(0.8)
+        task.wait(0.1)
 
-            local remaining = FindBestCreature()
+        -- Quét lại trứng sau khi stage/load zone
+        local newEgg = findNearestEgg(SelectedZone)
 
-            if not remaining and AutoCollectRunning then
-                -- Chờ dữ liệu kho pet cập nhật
-                task.wait(0.7)
-
-                EquipBestPets()
-            end
-        else
-            task.wait(0.25)
+        if newEgg then
+            egg = newEgg
+        elseif not egg.Parent then
+            return false
         end
     end
 
-    Collecting = false
+    -- TELEPORT TỚI TRỨNG BẰNG SAFE EGG CFRAME
+    local targetCFrame = getSafeEggCFrame(egg)
+    if not targetCFrame then return false end
+
+    return safeTeleport(targetCFrame)
 end
 
 --========================================================
@@ -1398,358 +451,276 @@ end
 
 local function FarmLoop()
     while Running do
-
-        if Collecting then
-            task.wait(0.05)
-            continue
+        if not IsAutoShoot() then
+            SetAutoShoot(true)
         end
 
-        if not EquipLaser() then
-            task.wait(1)
-            continue
-        end
+        local egg = findNearestEgg(SelectedZone)
 
-        local egg = FindNearestEgg()
+        if egg then
+            CurrentTarget = egg
 
-        if not egg then
-            CurrentEgg = nil
-            task.wait(1)
-            continue
-        end
+            local success = teleportToEgg(egg)
 
-        CurrentEgg = egg
+            if success then
+                local lastHP = tonumber(egg:GetAttribute("HP")) or 0
+                local lastChange = os.clock()
 
-        TeleportToEgg(egg)
+                while Running and egg.Parent do
+                    if not IsAutoShoot() then
+                        SetAutoShoot(true)
+                    end
 
-        local nextHit = 0
-        local WasCollecting = false
+                    local hp = tonumber(egg:GetAttribute("HP")) or 0
 
-        while Running and IsValidEgg(egg) do
+                    if hp <= 0 then
+                        break
+                    end
 
-            if Collecting then
-                WasCollecting = true
-                task.wait(0.05)
+                    if hp ~= lastHP then
+                        lastHP = hp
+                        lastChange = os.clock()
+                    end
 
+                    -- HP KHÔNG GIẢM: CĂN LẠI VỊ TRÍ
+                    if os.clock()-lastChange >= 8 then
+                        teleportToEgg(egg)
+                        lastChange = os.clock()
+                    end
+
+                    task.wait(0.25)
+                end
             else
-                if WasCollecting then
-                    if IsValidEgg(egg) then
-                        TeleportToEgg(egg)
-                    end
-
-                    WasCollecting = false
-                    nextHit = 0
-                end
-
-                if not IsValidEgg(egg) then
-                    break
-                end
-
-                if not EquipLaser() then
-                    task.wait(0.2)
-                else
-                    local now = os.clock()
-
-                    if now >= nextHit then
-                        HitEgg(egg)
-                        nextHit = now + GetHitCooldown()
-                    end
-
-                    task.wait(0.03)
-                end
+                task.wait(0.5)
             end
+
+            CurrentTarget = nil
+            task.wait(0.3)
+        else
+            -- Zone 4-15: nếu chưa có trứng được stream thì stage
+            local zoneIndex = table.find(Zones,SelectedZone) or 1
+
+            if zoneIndex >= 4 then
+                stageZone(SelectedZone)
+            end
+
+            task.wait(0.5)
         end
-
-        CurrentEgg = nil
-        task.wait(0.2)
     end
-
-    CurrentEgg = nil
 end
 
 --========================================================
--- CONFIG APPLY / LOAD
+-- GUI
 --========================================================
 
-local function UpdateFarmButton()
-    FarmButton.Text = Running and "AUTO FARM: ON" or "AUTO FARM: OFF"
-    FarmButton.BackgroundColor3 = Running
-        and Color3.fromRGB(35, 130, 80)
-        or Color3.fromRGB(43, 45, 58)
+local old = CoreGui:FindFirstChild("AutoEggFarmV1")
+if old then old:Destroy() end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "AutoEggFarmV1"
+ScreenGui.ResetOnSpawn = false
+
+pcall(function()
+    ScreenGui.Parent = gethui()
+end)
+
+if not ScreenGui.Parent then
+    ScreenGui.Parent = CoreGui
 end
 
-local function UpdateCollectButton()
-    CollectButton.Text = AutoCollectRunning
-        and "AUTO COLLECT: ON"
-        or "AUTO COLLECT: OFF"
+local Main = Instance.new("Frame")
+Main.Size = UDim2.fromOffset(310,355)
+Main.Position = UDim2.new(0.5,-155,0.5,-177)
+Main.BackgroundColor3 = Color3.fromRGB(24,25,32)
+Main.BorderSizePixel = 0
+Main.Active = true
+Main.Parent = ScreenGui
 
-    CollectButton.BackgroundColor3 = AutoCollectRunning
-        and Color3.fromRGB(35, 130, 80)
-        or Color3.fromRGB(43, 45, 58)
+Instance.new("UICorner",Main).CornerRadius = UDim.new(0,10)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1,-50,0,42)
+Title.Position = UDim2.fromOffset(12,0)
+Title.BackgroundTransparency = 1
+Title.Text = "AUTO EGG FARM V1"
+Title.TextColor3 = Color3.new(1,1,1)
+Title.TextSize = 17
+Title.Font = Enum.Font.GothamBold
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Main
+
+local Close = Instance.new("TextButton")
+Close.Size = UDim2.fromOffset(35,30)
+Close.Position = UDim2.new(1,-42,0,6)
+Close.Text = "X"
+Close.TextColor3 = Color3.new(1,1,1)
+Close.BackgroundColor3 = Color3.fromRGB(170,45,45)
+Close.Font = Enum.Font.GothamBold
+Close.TextSize = 14
+Close.Parent = Main
+
+Instance.new("UICorner",Close).CornerRadius = UDim.new(0,6)
+
+local ZoneLabel = Instance.new("TextLabel")
+ZoneLabel.Size = UDim2.new(1,-20,0,25)
+ZoneLabel.Position = UDim2.fromOffset(10,48)
+ZoneLabel.BackgroundTransparency = 1
+ZoneLabel.Text = "SELECT ZONE"
+ZoneLabel.TextColor3 = Color3.fromRGB(190,190,200)
+ZoneLabel.Font = Enum.Font.GothamBold
+ZoneLabel.TextSize = 13
+ZoneLabel.TextXAlignment = Enum.TextXAlignment.Left
+ZoneLabel.Parent = Main
+
+local ZoneButton = Instance.new("TextButton")
+ZoneButton.Size = UDim2.new(1,-20,0,36)
+ZoneButton.Position = UDim2.fromOffset(10,76)
+ZoneButton.BackgroundColor3 = Color3.fromRGB(43,45,57)
+ZoneButton.Text = "ZONE: Forest ▼"
+ZoneButton.TextColor3 = Color3.new(1,1,1)
+ZoneButton.Font = Enum.Font.GothamBold
+ZoneButton.TextSize = 13
+ZoneButton.Parent = Main
+
+Instance.new("UICorner",ZoneButton).CornerRadius = UDim.new(0,6)
+
+local ZoneList = Instance.new("ScrollingFrame")
+ZoneList.Size = UDim2.new(1,-20,0,150)
+ZoneList.Position = UDim2.fromOffset(10,116)
+ZoneList.BackgroundColor3 = Color3.fromRGB(34,35,45)
+ZoneList.BorderSizePixel = 0
+ZoneList.ScrollBarThickness = 4
+ZoneList.Visible = false
+ZoneList.CanvasSize = UDim2.fromOffset(0,#Zones*32)
+ZoneList.Parent = Main
+
+Instance.new("UICorner",ZoneList).CornerRadius = UDim.new(0,6)
+
+local ListLayout = Instance.new("UIListLayout")
+ListLayout.Padding = UDim.new(0,2)
+ListLayout.Parent = ZoneList
+
+for index,zone in ipairs(Zones) do
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(1,-5,0,30)
+    button.BackgroundColor3 = Color3.fromRGB(48,50,63)
+    button.Text = "ZONE "..index.." - "..zone
+    button.TextColor3 = Color3.new(1,1,1)
+    button.Font = Enum.Font.Gotham
+    button.TextSize = 13
+    button.Parent = ZoneList
+
+    button.MouseButton1Click:Connect(function()
+        if Running then return end
+
+        SelectedZone = zone
+        ZoneButton.Text = "ZONE: "..zone.." ▼"
+        ZoneList.Visible = false
+    end)
 end
 
-local function ApplyConfig(data)
-    if type(data) ~= "table" then
-        return false
-    end
+ZoneButton.MouseButton1Click:Connect(function()
+    ZoneList.Visible = not ZoneList.Visible
+end)
 
-    local zone = tonumber(data.SelectedZone)
+local Start = Instance.new("TextButton")
+Start.Size = UDim2.new(1,-20,0,40)
+Start.Position = UDim2.fromOffset(10,275)
+Start.BackgroundColor3 = Color3.fromRGB(35,145,85)
+Start.Text = "START AUTO FARM"
+Start.TextColor3 = Color3.new(1,1,1)
+Start.Font = Enum.Font.GothamBold
+Start.TextSize = 14
+Start.Parent = Main
 
-    if zone and zone >= 1 and zone <= #Zones then
-        SelectedZone = math.floor(zone)
-        ZoneButton.Text = "ZONE: " .. SelectedZone
-            .. " - " .. Zones[SelectedZone]
-    end
+Instance.new("UICorner",Start).CornerRadius = UDim.new(0,6)
 
-    if type(data.SelectedRarities) == "table" then
-        for _, rarity in ipairs(Rarities) do
-            if type(data.SelectedRarities[rarity]) == "boolean" then
-                SelectedRarities[rarity] = data.SelectedRarities[rarity]
-            end
-        end
-    end
-
-    if type(data.SelectedEggRarities) == "table" then
-        for _, rarity in ipairs(Rarities) do
-            if type(data.SelectedEggRarities[rarity]) == "boolean" then
-                SelectedEggRarities[rarity] = data.SelectedEggRarities[rarity]
-            end
-        end
-    end
-
-    if type(data.MinimumIncome) == "number"
-        and data.MinimumIncome >= 0 then
-
-        MinimumIncome = data.MinimumIncome
-        IncomeBox.Text = tostring(MinimumIncome)
-    end
-
-    if type(data.AutoLoadEnabled) == "boolean" then
-        AutoLoadEnabled = data.AutoLoadEnabled
-    end
-
-    if type(data.AutoSaveEnabled) == "boolean" then
-        AutoSaveEnabled = data.AutoSaveEnabled
-    end
-
-    UpdateRarityButtons()
-    UpdateEggRarityButtons()
-    UpdateConfigButtons()
-
-    local wantFarm = data.Running == true
-    local wantCollect = data.AutoCollectRunning == true
-
-    Running = wantFarm
-    AutoCollectRunning = wantCollect
-
-    UpdateFarmButton()
-    UpdateCollectButton()
-
-    if Running then
-        task.spawn(FarmLoop)
-    end
-
-    if AutoCollectRunning then
-        task.spawn(AutoCollectLoop)
-    end
-
-    return true
-end
-
-local function LoadConfig()
-    local data = ReadConfig()
-
-    if not data then
-        warn("[Alexandria] No valid config found.")
-        return false
-    end
-
-    local success = ApplyConfig(data)
-
-    if success then
-        print("[Alexandria] Config loaded.")
-    end
-
-    return success
-end
+local Status = Instance.new("TextLabel")
+Status.Size = UDim2.new(1,-20,0,25)
+Status.Position = UDim2.fromOffset(10,320)
+Status.BackgroundTransparency = 1
+Status.Text = "Status: STOPPED"
+Status.TextColor3 = Color3.fromRGB(200,200,200)
+Status.Font = Enum.Font.Gotham
+Status.TextSize = 12
+Status.Parent = Main
 
 --========================================================
 -- BUTTON EVENTS
 --========================================================
 
-FarmButton.MouseButton1Click:Connect(function()
-    Running = not Running
+Start.MouseButton1Click:Connect(function()
+    if not Running then
+        ToolFx = GetToolFx()
 
-    UpdateFarmButton()
+        if not ToolFx then
+            Status.Text = "Status: ToolFx NOT FOUND"
+            return
+        end
 
-    if Running then
+        Running = true
+        Start.Text = "STOP AUTO FARM"
+        Start.BackgroundColor3 = Color3.fromRGB(170,50,50)
+        Status.Text = "Status: FARMING "..SelectedZone
+
+        SetAutoShoot(true)
         task.spawn(FarmLoop)
     else
-        CurrentEgg = nil
+        Running = false
+        CurrentTarget = nil
+
+        SetAutoShoot(false)
+
+        Start.Text = "START AUTO FARM"
+        Start.BackgroundColor3 = Color3.fromRGB(35,145,85)
+        Status.Text = "Status: STOPPED"
     end
-
-    if AutoSaveEnabled then
-        SaveConfig()
-    end
-end)
-
-CollectButton.MouseButton1Click:Connect(function()
-    AutoCollectRunning = not AutoCollectRunning
-
-    UpdateCollectButton()
-
-    if AutoCollectRunning then
-        task.spawn(AutoCollectLoop)
-    end
-
-    if AutoSaveEnabled then
-        SaveConfig()
-    end
-end)
-
-AutoLoadButton.MouseButton1Click:Connect(function()
-    AutoLoadEnabled = not AutoLoadEnabled
-    UpdateConfigButtons()
-
-    SaveConfig()
-
-    if AutoLoadEnabled then
-        LoadConfig()
-    end
-end)
-
-AutoSaveButton.MouseButton1Click:Connect(function()
-    AutoSaveEnabled = not AutoSaveEnabled
-    UpdateConfigButtons()
-
-    -- Save the new AutoSave state even when turning AutoSave off.
-    SaveConfig()
-end)
-
-SaveButton.MouseButton1Click:Connect(function()
-    local success = SaveConfig()
-
-    ConfigInfo.Text = success
-        and "Config saved successfully.\n" .. CONFIG_FILE
-        or "Could not save config.\nCheck executor file support."
-end)
-
-LoadButton.MouseButton1Click:Connect(function()
-    local success = LoadConfig()
-
-    ConfigInfo.Text = success
-        and "Config loaded successfully.\nSettings applied."
-        or "Could not load config.\nNo valid config file found."
-end)
-
---========================================================
--- MINIMIZE / CLOSE
---========================================================
-
-Minimize.MouseButton1Click:Connect(function()
-    Minimized = not Minimized
-
-    Content.Visible = not Minimized
-    Sidebar.Visible = not Minimized
-
-    Main.Size = Minimized
-        and UDim2.new(0, 570, 0, 45)
-        or UDim2.new(0, 570, 0, 500)
-
-    Minimize.Text = Minimized and "+" or "—"
 end)
 
 Close.MouseButton1Click:Connect(function()
     Running = false
-    AutoCollectRunning = false
-    Collecting = false
-
-    Gui:Destroy()
+    CurrentTarget = nil
+    SetAutoShoot(false)
+    ScreenGui:Destroy()
 end)
 
 --========================================================
--- DRAG WINDOW
+-- DRAG GUI
 --========================================================
 
-local Dragging = false
-local DragStart
-local StartPosition
+local dragging = false
+local dragStart
+local startPosition
 
-Header.InputBegan:Connect(function(input)
+Main.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
 
-        Dragging = true
-        DragStart = input.Position
-        StartPosition = Main.Position
-    end
-end)
+        dragging = true
+        dragStart = input.Position
+        startPosition = Main.Position
 
-UserInputService.InputChanged:Connect(function(input)
-    if Dragging and (
-        input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch
-    ) then
-
-        local delta = input.Position - DragStart
-
-        Main.Position = UDim2.new(
-            StartPosition.X.Scale,
-            StartPosition.X.Offset + delta.X,
-            StartPosition.Y.Scale,
-            StartPosition.Y.Offset + delta.Y
-        )
-    end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-
-        Dragging = false
-    end
-end)
-
---========================================================
--- FORCE DISABLE GAMEPLAY PAUSED
---========================================================
-
-task.spawn(function()
-    while task.wait() do
-        pcall(function()
-            Player.GameplayPaused = false
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
         end)
     end
 end)
 
---========================================================
--- AUTO EXECUTE ON SERVER HOP (DELTA)
---========================================================
+UIS.InputChanged:Connect(function(input)
+    if dragging then
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch then
 
-local AUTO_EXECUTE_URL =
-    "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/Beam"
+            local delta = input.Position-dragStart
 
-local QueueTeleport = queue_on_teleport or queueonteleport
-
-if type(QueueTeleport) == "function" then
-    pcall(function()
-        QueueTeleport(
-            'loadstring(game:HttpGet("' .. AUTO_EXECUTE_URL .. '"))()'
-        )
-    end)
-end
-
---========================================================
--- START
---========================================================
-
-UpdateConfigButtons()
-SwitchPage("Settings")
-
-if AutoLoadEnabled then
-    LoadConfig()
-end
-
-print("ALEXANDRIA BEAM AND STEAL AN EGG READY")
-print("SWING COOLDOWN:", SwingCooldown)
-print("AUTO COLLECT READY")
-print("RETURN POSITION:", SavedReturnCFrame.Position)
+            Main.Position = UDim2.new(
+                startPosition.X.Scale,
+                startPosition.X.Offset+delta.X,
+                startPosition.Y.Scale,
+                startPosition.Y.Offset+delta.Y
+            )
+        end
+    end
+end)
