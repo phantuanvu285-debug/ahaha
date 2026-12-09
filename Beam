@@ -3,6 +3,7 @@
 -- FULL AUTO FARM + AUTO COLLECT
 -- AUTO EQUIP LASER + AUTO TELEPORT + HIDDEN AUTO HIT
 -- AUTO COLLECT WILD CREATURES + MULTI RARITY + INCOME
+-- NO FARM STATUS / NO COLLECT STATUS
 --========================================================
 
 local Players = game:GetService("Players")
@@ -56,14 +57,12 @@ local Minimized = false
 local AutoCollectRunning = false
 local Collecting = false
 
--- Tọa độ lấy từ ảnh người dùng
 local SavedReturnCFrame = CFrame.new(
     4.416449069976807,
     2.6982033252716064,
     24.633699417114258
 )
 
--- Mặc định chọn Common: cho phép tất cả rarity
 local SelectedRarities = {
     Common = true,
     Uncommon = false,
@@ -357,18 +356,6 @@ ZoneButton.MouseButton1Click:Connect(function()
     ZoneList.Visible = not ZoneList.Visible
 end)
 
-local Status = Make("TextLabel", FarmPage, {
-    Position = UDim2.new(0, 245, 0, 38),
-    Size = UDim2.new(1, -245, 0, 82),
-    BackgroundColor3 = Color3.fromRGB(28, 30, 39),
-    Text = "Farm: Idle\nTarget: None\nAuto Hit: Hidden",
-    TextColor3 = Color3.fromRGB(180, 185, 200),
-    TextSize = 12,
-    Font = Enum.Font.Gotham,
-    TextWrapped = true
-})
-Round(Status, 8)
-
 --========================================================
 -- AUTO COLLECT SECTION - FARM PAGE
 --========================================================
@@ -430,7 +417,10 @@ local IncomeLabel = Make("TextLabel", FarmPage, {
     TextXAlignment = Enum.TextXAlignment.Left
 })
 
--- Rarity dropdown
+--========================================================
+-- RARITY DROPDOWN
+--========================================================
+
 local RarityList = Make("ScrollingFrame", FarmPage, {
     Position = UDim2.new(0, 205, 0, 231),
     Size = UDim2.new(0, 195, 0, 155),
@@ -496,19 +486,6 @@ UpdateRarityButton()
 RarityButton.MouseButton1Click:Connect(function()
     RarityList.Visible = not RarityList.Visible
 end)
-
-local CollectStatus = Make("TextLabel", FarmPage, {
-    Position = UDim2.new(0, 0, 0, 290),
-    Size = UDim2.new(1, 0, 0, 105),
-    BackgroundColor3 = Color3.fromRGB(28, 30, 39),
-    Text = "Collect: Idle\nReturn Position: Preset\nIncome: 0",
-    TextColor3 = Color3.fromRGB(180, 185, 200),
-    TextSize = 12,
-    Font = Enum.Font.Gotham,
-    TextWrapped = true,
-    TextXAlignment = Enum.TextXAlignment.Left
-})
-Round(CollectStatus, 8)
 
 --========================================================
 -- CHARACTER FUNCTIONS
@@ -774,12 +751,9 @@ IncomeBox.FocusLost:Connect(function()
 
     if parsed then
         MinimumIncome = parsed
-        CollectStatus.Text = "Collect: Income filter updated\nMinimum: "
-            .. IncomeBox.Text .. "/s"
     else
         IncomeBox.Text = "0"
         MinimumIncome = 0
-        CollectStatus.Text = "Collect: Invalid income\nReset to 0"
     end
 end)
 
@@ -971,24 +945,9 @@ local function CollectCreature(creature)
     Collecting = true
     LastAttempt[uid] = os.clock()
 
-    local petName = tostring(
-        creature:GetAttribute("DisplayName")
-        or creature:GetAttribute("PetId")
-        or "Creature"
-    )
-
-    local rarity = tostring(creature:GetAttribute("Rarity") or "?")
-    local income = tonumber(creature:GetAttribute("Income")) or 0
-
-    CollectStatus.Text = "Collect: Going to " .. petName
-        .. "\nRarity: " .. rarity
-        .. "\nIncome: " .. string.format("%.2f", income) .. "/s"
-
     local teleported = TeleportToCreature(creature)
 
     if teleported and creature.Parent and prompt.Parent then
-        CollectStatus.Text = "Collect: Picking up " .. petName
-
         ActivatePickupPrompt(prompt)
 
         local startTime = os.clock()
@@ -1012,12 +971,6 @@ local function CollectCreature(creature)
 
             task.wait(0.1)
         end
-
-        if collected then
-            CollectStatus.Text = "Collect: Picked up " .. petName
-        else
-            CollectStatus.Text = "Collect: Not confirmed - " .. petName
-        end
     end
 
     ReturnToSavedPosition()
@@ -1039,26 +992,11 @@ local function AutoCollectLoop()
         if creature then
             CollectCreature(creature)
         else
-            local selected = {}
-
-            for _, rarity in ipairs(Rarities) do
-                if SelectedRarities[rarity] then
-                    table.insert(selected, rarity)
-                end
-            end
-
-            CollectStatus.Text = "Collect: Watching creatures..."
-                .. "\nRarities: " .. (#selected > 0
-                    and table.concat(selected, ", ")
-                    or "None selected")
-                .. "\nMinimum Income: " .. tostring(MinimumIncome) .. "/s"
-
             task.wait(0.25)
         end
     end
 
     Collecting = false
-    CollectStatus.Text = "Collect: OFF"
 end
 
 --========================================================
@@ -1074,7 +1012,6 @@ local function FarmLoop()
         end
 
         if not EquipLaser() then
-            Status.Text = "Status: Waiting for Laser\nKhông tìm thấy Laser"
             task.wait(1)
             continue
         end
@@ -1083,14 +1020,12 @@ local function FarmLoop()
 
         if not egg then
             CurrentEgg = nil
-            Status.Text = "Status: Searching Eggs\nZone: " .. SelectedZone
             task.wait(1)
             continue
         end
 
         CurrentEgg = egg
 
-        Status.Text = "Status: Teleporting\nTarget: " .. egg.Name
         TeleportToEgg(egg)
 
         local nextHit = 0
@@ -1098,16 +1033,12 @@ local function FarmLoop()
 
         while Running and IsValidEgg(egg) do
 
-            -- Auto Collect đang đi nhặt pet
             if Collecting then
                 WasCollecting = true
                 task.wait(0.05)
 
             else
-                -- Vừa nhặt pet xong: quay lại trứng
                 if WasCollecting then
-                    Status.Text = "Status: Returning to Egg\nTarget: " .. egg.Name
-
                     if IsValidEgg(egg) then
                         TeleportToEgg(egg)
                     end
@@ -1130,13 +1061,6 @@ local function FarmLoop()
                         nextHit = now + GetHitCooldown()
                     end
 
-                    Status.Text = "Status: Farming\nTarget: " .. egg.Name
-                        .. "\nZone: " .. SelectedZone
-                        .. "\nSwing: " .. string.format(
-                            "%.2f",
-                            GetHitCooldown()
-                        ) .. "s\nAuto Hit: ON"
-
                     task.wait(0.03)
                 end
             end
@@ -1147,7 +1071,6 @@ local function FarmLoop()
     end
 
     CurrentEgg = nil
-    Status.Text = "Status: Idle\nAuto Hit: OFF"
 end
 
 --========================================================
@@ -1167,7 +1090,6 @@ FarmButton.MouseButton1Click:Connect(function()
         FarmButton.BackgroundColor3 = Color3.fromRGB(43, 45, 58)
 
         CurrentEgg = nil
-        Status.Text = "Status: Stopping..."
     end
 end)
 
@@ -1182,8 +1104,6 @@ CollectButton.MouseButton1Click:Connect(function()
     else
         CollectButton.Text = "AUTO COLLECT: OFF"
         CollectButton.BackgroundColor3 = Color3.fromRGB(43, 45, 58)
-
-        CollectStatus.Text = "Collect: Stopping..."
     end
 end)
 
