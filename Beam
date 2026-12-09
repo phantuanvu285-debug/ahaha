@@ -323,16 +323,16 @@ local function SwitchPage(name)
     end
 end
 
-local FarmTab = NewButton(
+local SettingsTab = NewButton(
     Sidebar,
-    "FARM",
+    "SETTINGS",
     UDim2.new(0, 10, 0, 15),
     UDim2.new(1, -20, 0, 38)
 )
 
-local SettingsTab = NewButton(
+local FarmTab = NewButton(
     Sidebar,
-    "SETTINGS",
+    "FARM",
     UDim2.new(0, 10, 0, 60),
     UDim2.new(1, -20, 0, 38)
 )
