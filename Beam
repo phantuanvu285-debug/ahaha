@@ -3,13 +3,14 @@
 -- FULL AUTO FARM + AUTO COLLECT
 -- AUTO EQUIP LASER + AUTO TELEPORT + HIDDEN AUTO HIT
 -- AUTO COLLECT WILD CREATURES + MULTI RARITY + INCOME
--- NO FARM STATUS / NO COLLECT STATUS
+-- AUTO LOAD CONFIG + AUTO SAVE CONFIG
 --========================================================
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
+local HttpService = game:GetService("HttpService")
 
 local Player = Players.LocalPlayer
 local Backpack = Player:WaitForChild("Backpack")
@@ -17,6 +18,77 @@ local Live = workspace:WaitForChild("Live")
 local EggsFolder = Live:WaitForChild("Eggs")
 local CreaturesFolder = Live:WaitForChild("Creatures")
 local Remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("HammerHit")
+
+--========================================================
+-- CONFIG FILE
+--========================================================
+
+local CONFIG_FILE = "AlexandriaBeamFarm_Config.json"
+
+local AutoLoadEnabled = true
+local AutoSaveEnabled = true
+
+local function HasFileFunctions()
+    return type(readfile) == "function"
+        and type(writefile) == "function"
+        and type(isfile) == "function"
+end
+
+local function SaveConfig()
+    if not HasFileFunctions() then
+        warn("[Alexandria] Executor does not support file functions.")
+        return false
+    end
+
+    local data = {
+        Version = 1,
+        SelectedZone = SelectedZone,
+        SelectedRarities = SelectedRarities,
+        MinimumIncome = MinimumIncome,
+        Running = Running,
+        AutoCollectRunning = AutoCollectRunning,
+        AutoLoadEnabled = AutoLoadEnabled,
+        AutoSaveEnabled = AutoSaveEnabled
+    }
+
+    local success, result = pcall(function()
+        writefile(CONFIG_FILE, HttpService:JSONEncode(data))
+    end)
+
+    if not success then
+        warn("[Alexandria] Save failed:", result)
+        return false
+    end
+
+    print("[Alexandria] Config saved.")
+    return true
+end
+
+local function ReadConfig()
+    if not HasFileFunctions() then
+        warn("[Alexandria] Executor does not support file functions.")
+        return nil
+    end
+
+    if not isfile(CONFIG_FILE) then
+        return nil
+    end
+
+    local success, result = pcall(function()
+        return HttpService:JSONDecode(readfile(CONFIG_FILE))
+    end)
+
+    if not success or type(result) ~= "table" then
+        warn("[Alexandria] Config file is invalid.")
+        return nil
+    end
+
+    return result
+end
+
+--========================================================
+-- ZONES / RARITIES
+--========================================================
 
 local Zones = {
     "Meadow",
@@ -49,10 +121,6 @@ local SelectedZone = 1
 local Running = false
 local CurrentEgg = nil
 local Minimized = false
-
---========================================================
--- AUTO COLLECT CONFIG
---========================================================
 
 local AutoCollectRunning = false
 local Collecting = false
@@ -206,7 +274,7 @@ local Close = NewButton(
 Close.BackgroundColor3 = Color3.fromRGB(150, 55, 65)
 
 --========================================================
--- SIDEBAR
+-- SIDEBAR / PAGES
 --========================================================
 
 local Sidebar = Make("Frame", Main, {
@@ -236,7 +304,7 @@ local function CreatePage(name)
     return page
 end
 
-local HomePage = CreatePage("Home")
+local SettingsPage = CreatePage("Settings")
 local FarmPage = CreatePage("Farm")
 
 local function SwitchPage(name)
@@ -245,9 +313,9 @@ local function SwitchPage(name)
     end
 end
 
-local HomeTab = NewButton(
+local SettingsTab = NewButton(
     Sidebar,
-    "HOME",
+    "SETTINGS",
     UDim2.new(0, 10, 0, 15),
     UDim2.new(1, -20, 0, 38)
 )
@@ -259,8 +327,8 @@ local FarmTab = NewButton(
     UDim2.new(1, -20, 0, 38)
 )
 
-HomeTab.MouseButton1Click:Connect(function()
-    SwitchPage("Home")
+SettingsTab.MouseButton1Click:Connect(function()
+    SwitchPage("Settings")
 end)
 
 FarmTab.MouseButton1Click:Connect(function()
@@ -268,29 +336,87 @@ FarmTab.MouseButton1Click:Connect(function()
 end)
 
 --========================================================
--- HOME PAGE
+-- SETTINGS PAGE
 --========================================================
 
-Make("TextLabel", HomePage, {
-    Size = UDim2.new(1, 0, 0, 40),
+Make("TextLabel", SettingsPage, {
+    Size = UDim2.new(1, 0, 0, 35),
     BackgroundTransparency = 1,
-    Text = "BEAM AND STEAL AN EGG",
+    Text = "CONFIGURATION",
     TextColor3 = Color3.fromRGB(240, 240, 250),
     TextSize = 18,
     Font = Enum.Font.GothamBold,
     TextXAlignment = Enum.TextXAlignment.Left
 })
 
-Make("TextLabel", HomePage, {
-    Position = UDim2.new(0, 0, 0, 45),
-    Size = UDim2.new(1, 0, 0, 150),
+Make("TextLabel", SettingsPage, {
+    Position = UDim2.new(0, 0, 0, 40),
+    Size = UDim2.new(1, 0, 0, 35),
     BackgroundTransparency = 1,
-    Text = "ALEXANDRIA AUTO FARM\n\nAuto Equip Laser\nAuto Teleport Egg\nHidden Auto Hit\n\nAuto Collect Wild Creatures\nMulti Rarity Filter\nIncome Filter",
+    Text = "Manage your farm configuration",
     TextColor3 = Color3.fromRGB(165, 168, 185),
-    TextSize = 13,
+    TextSize = 12,
     Font = Enum.Font.Gotham,
     TextXAlignment = Enum.TextXAlignment.Left
 })
+
+local AutoLoadButton = NewButton(
+    SettingsPage,
+    "AUTO LOAD CONFIG: ON",
+    UDim2.new(0, 0, 0, 90),
+    UDim2.new(0, 230, 0, 40)
+)
+
+local AutoSaveButton = NewButton(
+    SettingsPage,
+    "AUTO SAVE CONFIG: ON",
+    UDim2.new(0, 0, 0, 140),
+    UDim2.new(0, 230, 0, 40)
+)
+
+local SaveButton = NewButton(
+    SettingsPage,
+    "SAVE CONFIG",
+    UDim2.new(0, 0, 0, 205),
+    UDim2.new(0, 150, 0, 40)
+)
+SaveButton.BackgroundColor3 = Color3.fromRGB(35, 105, 75)
+
+local LoadButton = NewButton(
+    SettingsPage,
+    "LOAD CONFIG",
+    UDim2.new(0, 165, 0, 205),
+    UDim2.new(0, 150, 0, 40)
+)
+LoadButton.BackgroundColor3 = Color3.fromRGB(55, 85, 145)
+
+local ConfigInfo = Make("TextLabel", SettingsPage, {
+    Position = UDim2.new(0, 0, 0, 265),
+    Size = UDim2.new(1, 0, 0, 60),
+    BackgroundTransparency = 1,
+    Text = "File: " .. CONFIG_FILE .. "\nConfig is stored in executor files.",
+    TextColor3 = Color3.fromRGB(165, 168, 185),
+    TextSize = 12,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top
+})
+
+local function UpdateConfigButtons()
+    AutoLoadButton.Text = "AUTO LOAD CONFIG: "
+        .. (AutoLoadEnabled and "ON" or "OFF")
+
+    AutoSaveButton.Text = "AUTO SAVE CONFIG: "
+        .. (AutoSaveEnabled and "ON" or "OFF")
+
+    AutoLoadButton.BackgroundColor3 = AutoLoadEnabled
+        and Color3.fromRGB(35, 105, 75)
+        or Color3.fromRGB(43, 45, 58)
+
+    AutoSaveButton.BackgroundColor3 = AutoSaveEnabled
+        and Color3.fromRGB(35, 105, 75)
+        or Color3.fromRGB(43, 45, 58)
+end
 
 --========================================================
 -- FARM PAGE
@@ -335,29 +461,8 @@ local ZoneLayout = Instance.new("UIListLayout")
 ZoneLayout.Padding = UDim.new(0, 3)
 ZoneLayout.Parent = ZoneList
 
-for i, zone in ipairs(Zones) do
-    local button = NewButton(
-        ZoneList,
-        "ZONE " .. i .. " - " .. zone,
-        UDim2.new(),
-        UDim2.new(1, -5, 0, 30)
-    )
-
-    button.ZIndex = 6
-
-    button.MouseButton1Click:Connect(function()
-        SelectedZone = i
-        ZoneButton.Text = "ZONE: " .. i .. " - " .. zone
-        ZoneList.Visible = false
-    end)
-end
-
-ZoneButton.MouseButton1Click:Connect(function()
-    ZoneList.Visible = not ZoneList.Visible
-end)
-
 --========================================================
--- AUTO COLLECT SECTION - FARM PAGE
+-- AUTO COLLECT SECTION
 --========================================================
 
 Make("Frame", FarmPage, {
@@ -406,7 +511,7 @@ local IncomeBox = Make("TextBox", FarmPage, {
 })
 Round(IncomeBox, 7)
 
-local IncomeLabel = Make("TextLabel", FarmPage, {
+Make("TextLabel", FarmPage, {
     Position = UDim2.new(0, 205, 0, 240),
     Size = UDim2.new(0, 195, 0, 36),
     BackgroundTransparency = 1,
@@ -416,6 +521,35 @@ local IncomeLabel = Make("TextLabel", FarmPage, {
     Font = Enum.Font.GothamBold,
     TextXAlignment = Enum.TextXAlignment.Left
 })
+
+--========================================================
+-- ZONE DROPDOWN
+--========================================================
+
+for i, zone in ipairs(Zones) do
+    local button = NewButton(
+        ZoneList,
+        "ZONE " .. i .. " - " .. zone,
+        UDim2.new(),
+        UDim2.new(1, -5, 0, 30)
+    )
+
+    button.ZIndex = 6
+
+    button.MouseButton1Click:Connect(function()
+        SelectedZone = i
+        ZoneButton.Text = "ZONE: " .. i .. " - " .. zone
+        ZoneList.Visible = false
+
+        if AutoSaveEnabled then
+            SaveConfig()
+        end
+    end)
+end
+
+ZoneButton.MouseButton1Click:Connect(function()
+    ZoneList.Visible = not ZoneList.Visible
+end)
 
 --========================================================
 -- RARITY DROPDOWN
@@ -451,6 +585,23 @@ local function UpdateRarityButton()
     RarityButton.Text = "RARITIES: " .. count .. " SELECTED ▼"
 end
 
+local function UpdateRarityButtons()
+    for _, rarity in ipairs(Rarities) do
+        local button = RarityButtons[rarity]
+
+        if button then
+            local selected = SelectedRarities[rarity]
+
+            button.Text = (selected and "✓  " or "□  ") .. rarity
+            button.BackgroundColor3 = selected
+                and Color3.fromRGB(35, 105, 75)
+                or Color3.fromRGB(43, 45, 58)
+        end
+    end
+
+    UpdateRarityButton()
+end
+
 for _, rarity in ipairs(Rarities) do
     local button = NewButton(
         RarityList,
@@ -462,26 +613,18 @@ for _, rarity in ipairs(Rarities) do
     button.ZIndex = 21
     RarityButtons[rarity] = button
 
-    local function UpdateButton()
-        local selected = SelectedRarities[rarity]
-
-        button.Text = (selected and "✓  " or "□  ") .. rarity
-        button.BackgroundColor3 = selected
-            and Color3.fromRGB(35, 105, 75)
-            or Color3.fromRGB(43, 45, 58)
-    end
-
-    UpdateButton()
-
     button.MouseButton1Click:Connect(function()
         SelectedRarities[rarity] = not SelectedRarities[rarity]
 
-        UpdateButton()
-        UpdateRarityButton()
+        UpdateRarityButtons()
+
+        if AutoSaveEnabled then
+            SaveConfig()
+        end
     end)
 end
 
-UpdateRarityButton()
+UpdateRarityButtons()
 
 RarityButton.MouseButton1Click:Connect(function()
     RarityList.Visible = not RarityList.Visible
@@ -506,11 +649,13 @@ end
 
 local function EquipLaser()
     local character = GetCharacter()
+
     if not character then
         return false
     end
 
     local humanoid = character:FindFirstChildOfClass("Humanoid")
+
     if not humanoid then
         return false
     end
@@ -525,6 +670,7 @@ local function EquipLaser()
     end
 
     local backpack = Player:FindFirstChildOfClass("Backpack")
+
     if not backpack then
         return false
     end
@@ -570,11 +716,13 @@ local function IsValidEgg(egg)
     end
 
     local zone = tonumber(egg:GetAttribute("Zone"))
+
     if zone ~= SelectedZone then
         return false
     end
 
     local hp = tonumber(egg:GetAttribute("HP"))
+
     if hp and hp <= 0 then
         return false
     end
@@ -584,6 +732,7 @@ end
 
 local function FindNearestEgg()
     local root = GetRoot()
+
     if not root then
         return nil
     end
@@ -754,6 +903,10 @@ IncomeBox.FocusLost:Connect(function()
     else
         IncomeBox.Text = "0"
         MinimumIncome = 0
+    end
+
+    if AutoSaveEnabled then
+        SaveConfig()
     end
 end)
 
@@ -951,21 +1104,17 @@ local function CollectCreature(creature)
         ActivatePickupPrompt(prompt)
 
         local startTime = os.clock()
-        local collected = false
 
         while os.clock() - startTime < 2.5 do
             if not creature.Parent then
-                collected = true
                 break
             end
 
             if creature:GetAttribute("State") ~= "Wild" then
-                collected = true
                 break
             end
 
             if not prompt.Enabled then
-                collected = true
                 break
             end
 
@@ -1000,7 +1149,7 @@ local function AutoCollectLoop()
 end
 
 --========================================================
--- FARM LOOP - AUTO RESUME AFTER COLLECT
+-- FARM LOOP
 --========================================================
 
 local function FarmLoop()
@@ -1074,37 +1223,169 @@ local function FarmLoop()
 end
 
 --========================================================
+-- CONFIG APPLY / LOAD
+--========================================================
+
+local function UpdateFarmButton()
+    FarmButton.Text = Running and "AUTO FARM: ON" or "AUTO FARM: OFF"
+    FarmButton.BackgroundColor3 = Running
+        and Color3.fromRGB(35, 130, 80)
+        or Color3.fromRGB(43, 45, 58)
+end
+
+local function UpdateCollectButton()
+    CollectButton.Text = AutoCollectRunning
+        and "AUTO COLLECT: ON"
+        or "AUTO COLLECT: OFF"
+
+    CollectButton.BackgroundColor3 = AutoCollectRunning
+        and Color3.fromRGB(35, 130, 80)
+        or Color3.fromRGB(43, 45, 58)
+end
+
+local function ApplyConfig(data)
+    if type(data) ~= "table" then
+        return false
+    end
+
+    local zone = tonumber(data.SelectedZone)
+
+    if zone and zone >= 1 and zone <= #Zones then
+        SelectedZone = math.floor(zone)
+        ZoneButton.Text = "ZONE: " .. SelectedZone
+            .. " - " .. Zones[SelectedZone]
+    end
+
+    if type(data.SelectedRarities) == "table" then
+        for _, rarity in ipairs(Rarities) do
+            if type(data.SelectedRarities[rarity]) == "boolean" then
+                SelectedRarities[rarity] = data.SelectedRarities[rarity]
+            end
+        end
+    end
+
+    if type(data.MinimumIncome) == "number"
+        and data.MinimumIncome >= 0 then
+
+        MinimumIncome = data.MinimumIncome
+        IncomeBox.Text = tostring(MinimumIncome)
+    end
+
+    if type(data.AutoLoadEnabled) == "boolean" then
+        AutoLoadEnabled = data.AutoLoadEnabled
+    end
+
+    if type(data.AutoSaveEnabled) == "boolean" then
+        AutoSaveEnabled = data.AutoSaveEnabled
+    end
+
+    UpdateRarityButtons()
+    UpdateConfigButtons()
+
+    local wantFarm = data.Running == true
+    local wantCollect = data.AutoCollectRunning == true
+
+    Running = wantFarm
+    AutoCollectRunning = wantCollect
+
+    UpdateFarmButton()
+    UpdateCollectButton()
+
+    if Running then
+        task.spawn(FarmLoop)
+    end
+
+    if AutoCollectRunning then
+        task.spawn(AutoCollectLoop)
+    end
+
+    return true
+end
+
+local function LoadConfig()
+    local data = ReadConfig()
+
+    if not data then
+        warn("[Alexandria] No valid config found.")
+        return false
+    end
+
+    local success = ApplyConfig(data)
+
+    if success then
+        print("[Alexandria] Config loaded.")
+    end
+
+    return success
+end
+
+--========================================================
 -- BUTTON EVENTS
 --========================================================
 
 FarmButton.MouseButton1Click:Connect(function()
     Running = not Running
 
-    if Running then
-        FarmButton.Text = "AUTO FARM: ON"
-        FarmButton.BackgroundColor3 = Color3.fromRGB(35, 130, 80)
+    UpdateFarmButton()
 
+    if Running then
         task.spawn(FarmLoop)
     else
-        FarmButton.Text = "AUTO FARM: OFF"
-        FarmButton.BackgroundColor3 = Color3.fromRGB(43, 45, 58)
-
         CurrentEgg = nil
+    end
+
+    if AutoSaveEnabled then
+        SaveConfig()
     end
 end)
 
 CollectButton.MouseButton1Click:Connect(function()
     AutoCollectRunning = not AutoCollectRunning
 
-    if AutoCollectRunning then
-        CollectButton.Text = "AUTO COLLECT: ON"
-        CollectButton.BackgroundColor3 = Color3.fromRGB(35, 130, 80)
+    UpdateCollectButton()
 
+    if AutoCollectRunning then
         task.spawn(AutoCollectLoop)
-    else
-        CollectButton.Text = "AUTO COLLECT: OFF"
-        CollectButton.BackgroundColor3 = Color3.fromRGB(43, 45, 58)
     end
+
+    if AutoSaveEnabled then
+        SaveConfig()
+    end
+end)
+
+AutoLoadButton.MouseButton1Click:Connect(function()
+    AutoLoadEnabled = not AutoLoadEnabled
+    UpdateConfigButtons()
+
+    SaveConfig()
+
+    if AutoLoadEnabled then
+        LoadConfig()
+    end
+end)
+
+AutoSaveButton.MouseButton1Click:Connect(function()
+    AutoSaveEnabled = not AutoSaveEnabled
+    UpdateConfigButtons()
+
+    -- Save the new AutoSave state even when turning AutoSave off.
+    SaveConfig()
+end)
+
+SaveButton.MouseButton1Click:Connect(function()
+    local success = SaveConfig()
+
+    ConfigInfo.Text = success
+        and "Config saved successfully.\n" .. CONFIG_FILE
+        or "Could not save config.\nCheck executor file support."
+end)
+
+LoadButton.MouseButton1Click:Connect(function()
+    local success = LoadConfig()
+
+    ConfigInfo.Text = success
+        and "Config loaded successfully.\nSettings applied."
+        or "Could not load config.\nNo valid config file found."
 end)
 
 --========================================================
@@ -1187,8 +1468,13 @@ task.spawn(function()
     end
 end)
 
+--========================================================
 -- AUTO EXECUTE ON SERVER HOP (DELTA)
-local AUTO_EXECUTE_URL = "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/Beam"
+--========================================================
+
+local AUTO_EXECUTE_URL =
+    "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/Beam"
+
 local QueueTeleport = queue_on_teleport or queueonteleport
 
 if type(QueueTeleport) == "function" then
@@ -1198,11 +1484,17 @@ if type(QueueTeleport) == "function" then
         )
     end)
 end
+
 --========================================================
 -- START
 --========================================================
 
-SwitchPage("Home")
+UpdateConfigButtons()
+SwitchPage("Settings")
+
+if AutoLoadEnabled then
+    LoadConfig()
+end
 
 print("ALEXANDRIA BEAM AND STEAL AN EGG READY")
 print("SWING COOLDOWN:", SwingCooldown)
