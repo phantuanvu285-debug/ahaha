@@ -85,6 +85,20 @@ local SelectedRarities = {
     Omega = false
 }
 
+-- Egg filter is separate from the Auto Collect pet rarity filter.
+-- Default all ON to preserve the old Auto Farm behavior.
+local SelectedEggRarities = {
+    Common = true,
+    Uncommon = true,
+    Rare = true,
+    Epic = true,
+    Legendary = true,
+    Mythic = true,
+    Secret = true,
+    Cosmic = true,
+    Omega = true
+}
+
 local MinimumIncome = 0
 local LastAttempt = {}
 
@@ -110,6 +124,7 @@ local function SaveConfig()
         Version = 1,
         SelectedZone = SelectedZone,
         SelectedRarities = SelectedRarities,
+        SelectedEggRarities = SelectedEggRarities,
         MinimumIncome = MinimumIncome,
         Running = Running,
         AutoCollectRunning = AutoCollectRunning,
@@ -452,12 +467,12 @@ local FarmButton = NewButton(
 local ZoneButton = NewButton(
     FarmPage,
     "ZONE: 1 - Meadow",
-    UDim2.new(0, 0, 0, 85),
+    UDim2.new(0, 0, 0, 82),
     UDim2.new(0, 230, 0, 35)
 )
 
 local ZoneList = Make("ScrollingFrame", FarmPage, {
-    Position = UDim2.new(0, 0, 0, 123),
+    Position = UDim2.new(0, 0, 0, 120),
     Size = UDim2.new(0, 230, 0, 145),
     BackgroundColor3 = Color3.fromRGB(27, 28, 37),
     BorderSizePixel = 0,
@@ -472,18 +487,130 @@ ZoneLayout.Padding = UDim.new(0, 3)
 ZoneLayout.Parent = ZoneList
 
 --========================================================
+-- EGG RARITY FILTER
+--========================================================
+
+local EggRarityButton = NewButton(
+    FarmPage,
+    "EGG RARITIES: ALL ▼",
+    UDim2.new(0, 0, 0, 124),
+    UDim2.new(0, 230, 0, 34)
+)
+
+local EggRarityList = Make("ScrollingFrame", FarmPage, {
+    Position = UDim2.new(0, 0, 0, 161),
+    Size = UDim2.new(0, 230, 0, 150),
+    BackgroundColor3 = Color3.fromRGB(27, 28, 37),
+    BorderSizePixel = 0,
+    ScrollBarThickness = 4,
+    CanvasSize = UDim2.new(0, 0, 0, (#Rarities + 2) * 31),
+    Visible = false,
+    ZIndex = 30
+})
+Round(EggRarityList, 7)
+
+local EggRarityLayout = Instance.new("UIListLayout")
+EggRarityLayout.Padding = UDim.new(0, 2)
+EggRarityLayout.Parent = EggRarityList
+
+local EggRarityButtons = {}
+
+local function UpdateEggRarityButton()
+    local count = 0
+    for _, rarity in ipairs(Rarities) do
+        if SelectedEggRarities[rarity] then
+            count = count + 1
+        end
+    end
+
+    EggRarityButton.Text = count == #Rarities
+        and "EGG RARITIES: ALL ▼"
+        or ("EGG RARITIES: " .. count .. " SELECTED ▼")
+end
+
+local function UpdateEggRarityButtons()
+    for _, rarity in ipairs(Rarities) do
+        local button = EggRarityButtons[rarity]
+        if button then
+            local selected = SelectedEggRarities[rarity]
+            button.Text = (selected and "✓  " or "□  ") .. rarity
+            button.BackgroundColor3 = selected
+                and Color3.fromRGB(35, 105, 75)
+                or Color3.fromRGB(43, 45, 58)
+        end
+    end
+    UpdateEggRarityButton()
+end
+
+local EggSelectAllButton = NewButton(
+    EggRarityList,
+    "SELECT ALL",
+    UDim2.new(),
+    UDim2.new(1, -5, 0, 28)
+)
+EggSelectAllButton.ZIndex = 31
+EggSelectAllButton.MouseButton1Click:Connect(function()
+    for _, rarity in ipairs(Rarities) do
+        SelectedEggRarities[rarity] = true
+    end
+    UpdateEggRarityButtons()
+    if AutoSaveEnabled then SaveConfig() end
+end)
+
+local EggClearAllButton = NewButton(
+    EggRarityList,
+    "CLEAR ALL",
+    UDim2.new(),
+    UDim2.new(1, -5, 0, 28)
+)
+EggClearAllButton.ZIndex = 31
+EggClearAllButton.MouseButton1Click:Connect(function()
+    for _, rarity in ipairs(Rarities) do
+        SelectedEggRarities[rarity] = false
+    end
+    UpdateEggRarityButtons()
+    if AutoSaveEnabled then SaveConfig() end
+end)
+
+for _, rarity in ipairs(Rarities) do
+    local button = NewButton(
+        EggRarityList,
+        "",
+        UDim2.new(),
+        UDim2.new(1, -5, 0, 28)
+    )
+    button.ZIndex = 31
+    EggRarityButtons[rarity] = button
+
+    button.MouseButton1Click:Connect(function()
+        SelectedEggRarities[rarity] = not SelectedEggRarities[rarity]
+        UpdateEggRarityButtons()
+        if AutoSaveEnabled then SaveConfig() end
+    end)
+end
+
+UpdateEggRarityButtons()
+
+EggRarityButton.MouseButton1Click:Connect(function()
+    EggRarityList.Visible = not EggRarityList.Visible
+    if EggRarityList.Visible then
+        ZoneList.Visible = false
+    end
+end)
+
+--========================================================
 -- AUTO COLLECT SECTION
 --========================================================
 
 Make("Frame", FarmPage, {
-    Position = UDim2.new(0, 0, 0, 145),
+    Position = UDim2.new(0, 0, 0, 175),
     Size = UDim2.new(1, 0, 0, 1),
     BackgroundColor3 = Color3.fromRGB(65, 68, 85),
     BorderSizePixel = 0
 })
 
 Make("TextLabel", FarmPage, {
-    Position = UDim2.new(0, 0, 0, 155),
+    Position = UDim2.new(0, 0, 0, 185),
     Size = UDim2.new(1, 0, 0, 28),
     BackgroundTransparency = 1,
     Text = "AUTO COLLECT",
@@ -496,19 +623,19 @@ Make("TextLabel", FarmPage, {
 local CollectButton = NewButton(
     FarmPage,
     "AUTO COLLECT: OFF",
-    UDim2.new(0, 0, 0, 190),
+    UDim2.new(0, 0, 0, 220),
     UDim2.new(0, 190, 0, 38)
 )
 
 local RarityButton = NewButton(
     FarmPage,
     "SELECT RARITIES ▼",
-    UDim2.new(0, 205, 0, 190),
+    UDim2.new(0, 205, 0, 220),
     UDim2.new(0, 195, 0, 38)
 )
 
 local IncomeBox = Make("TextBox", FarmPage, {
-    Position = UDim2.new(0, 0, 0, 240),
+    Position = UDim2.new(0, 0, 0, 270),
     Size = UDim2.new(0, 190, 0, 36),
     BackgroundColor3 = Color3.fromRGB(43, 45, 58),
     Text = "0",
@@ -522,7 +649,7 @@ local IncomeBox = Make("TextBox", FarmPage, {
 Round(IncomeBox, 7)
 
 Make("TextLabel", FarmPage, {
-    Position = UDim2.new(0, 205, 0, 240),
+    Position = UDim2.new(0, 205, 0, 270),
     Size = UDim2.new(0, 195, 0, 36),
     BackgroundTransparency = 1,
     Text = "MINIMUM INCOME / S",
@@ -559,6 +686,9 @@ end
 
 ZoneButton.MouseButton1Click:Connect(function()
     ZoneList.Visible = not ZoneList.Visible
+    if ZoneList.Visible then
+        EggRarityList.Visible = false
+    end
 end)
 
 --========================================================
@@ -566,8 +696,8 @@ end)
 --========================================================
 
 local RarityList = Make("ScrollingFrame", FarmPage, {
-    Position = UDim2.new(0, 205, 0, 231),
-    Size = UDim2.new(0, 195, 0, 155),
+    Position = UDim2.new(0, 205, 0, 261),
+    Size = UDim2.new(0, 195, 0, 145),
     BackgroundColor3 = Color3.fromRGB(27, 28, 37),
     BorderSizePixel = 0,
     ScrollBarThickness = 4,
@@ -638,6 +768,10 @@ UpdateRarityButtons()
 
 RarityButton.MouseButton1Click:Connect(function()
     RarityList.Visible = not RarityList.Visible
+    if RarityList.Visible then
+        ZoneList.Visible = false
+        EggRarityList.Visible = false
+    end
 end)
 
 --========================================================
@@ -728,6 +862,11 @@ local function IsValidEgg(egg)
     local zone = tonumber(egg:GetAttribute("Zone"))
 
     if zone ~= SelectedZone then
+        return false
+    end
+
+    local eggRarity = tostring(egg:GetAttribute("Rarity") or "")
+    if not SelectedEggRarities[eggRarity] then
         return false
     end
 
@@ -1369,6 +1508,14 @@ local function ApplyConfig(data)
         end
     end
 
+    if type(data.SelectedEggRarities) == "table" then
+        for _, rarity in ipairs(Rarities) do
+            if type(data.SelectedEggRarities[rarity]) == "boolean" then
+                SelectedEggRarities[rarity] = data.SelectedEggRarities[rarity]
+            end
+        end
+    end
+
     if type(data.MinimumIncome) == "number"
         and data.MinimumIncome >= 0 then
 
@@ -1385,6 +1532,7 @@ local function ApplyConfig(data)
     end
 
     UpdateRarityButtons()
+    UpdateEggRarityButtons()
     UpdateConfigButtons()
 
     local wantFarm = data.Running == true
