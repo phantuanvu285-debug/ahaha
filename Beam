@@ -1108,6 +1108,7 @@ local function CollectCreature(creature)
     Collecting = true
     LastAttempt[uid] = os.clock()
 
+    local collected = false
     local teleported = TeleportToCreature(creature)
 
     if teleported and creature.Parent and prompt.Parent then
@@ -1116,15 +1117,11 @@ local function CollectCreature(creature)
         local startTime = os.clock()
 
         while os.clock() - startTime < 2.5 do
-            if not creature.Parent then
-                break
-            end
+            if not creature.Parent
+                or creature:GetAttribute("State") ~= "Wild"
+                or not prompt.Enabled then
 
-            if creature:GetAttribute("State") ~= "Wild" then
-                break
-            end
-
-            if not prompt.Enabled then
+                collected = true
                 break
             end
 
@@ -1137,6 +1134,79 @@ local function CollectCreature(creature)
     Collecting = false
     task.wait(0.2)
 
+    return collected
+end
+
+--========================================================
+-- AUTO EQUIP BEST
+--========================================================
+
+local function EquipBestPets()
+    local success, result = pcall(function()
+        local playerGui = Player:FindFirstChild("PlayerGui")
+        if not playerGui then
+            error("PlayerGui not found")
+        end
+
+        local mainGUI = playerGui:FindFirstChild("MainGUI")
+        if not mainGUI then
+            error("MainGUI not found")
+        end
+
+        local frames = mainGUI:FindFirstChild("Frames")
+        local inventory = frames
+            and frames:FindFirstChild("PetsInventory")
+
+        local button = inventory
+            and inventory:FindFirstChild("Equip Best")
+
+        if not button then
+            error("Equip Best button not found")
+        end
+
+        if not getconnections or not debug
+            or not debug.getupvalues then
+            error("Debug functions unavailable")
+        end
+
+        local connections = getconnections(button.Activated)
+
+        for _, connection in ipairs(connections) do
+            local callback = connection.Function
+
+            if type(callback) == "function" then
+                local callbackUps = debug.getupvalues(callback)
+
+                for _, value in pairs(callbackUps) do
+                    if type(value) == "function" then
+                        local info = debug.getinfo(value)
+
+                        if info and tostring(info.source):find("Windows") then
+                            local windowsUps = debug.getupvalues(value)
+
+                            for _, upvalue in pairs(windowsUps) do
+                                if type(upvalue) == "table"
+                                    and type(rawget(upvalue, "Request")) == "function" then
+
+                                    upvalue.Request("EquipBest")
+                                    return true
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        error("Equip Best request not found")
+    end)
+
+    if not success then
+        warn("[Alexandria] Equip Best failed:", result)
+        return false
+    end
+
+    print("[Alexandria] Equip Best requested.")
     return true
 end
 
@@ -1146,10 +1216,35 @@ end
 
 local function AutoCollectLoop()
     while AutoCollectRunning do
-        local creature = FindBestCreature()
+        local collectedAny = false
 
-        if creature then
-            CollectCreature(creature)
+        -- Nhặt hết pet đang thỏa điều kiện
+        while AutoCollectRunning do
+            local creature = FindBestCreature()
+
+            if not creature then
+                break
+            end
+
+            if CollectCreature(creature) then
+                collectedAny = true
+            end
+
+            task.wait(0.15)
+        end
+
+        -- Chờ thêm để chắc chắn không còn pet cần nhặt
+        if collectedAny and AutoCollectRunning then
+            task.wait(0.8)
+
+            local remaining = FindBestCreature()
+
+            if not remaining and AutoCollectRunning then
+                -- Chờ dữ liệu kho pet cập nhật
+                task.wait(0.7)
+
+                EquipBestPets()
+            end
         else
             task.wait(0.25)
         end
