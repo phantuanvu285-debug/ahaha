@@ -1,7 +1,8 @@
 --========================================================
 -- ALEXANDRIA - BEAM AND STEAL AN EGG
--- FULL AUTO FARM - SWING COOLDOWN EDITION
+-- FULL AUTO FARM + AUTO COLLECT
 -- AUTO EQUIP LASER + AUTO TELEPORT + HIDDEN AUTO HIT
+-- AUTO COLLECT WILD CREATURES + RARITY/INCOME FILTER
 --========================================================
 
 local Players = game:GetService("Players")
@@ -11,7 +12,9 @@ local CoreGui = game:GetService("CoreGui")
 
 local Player = Players.LocalPlayer
 local Backpack = Player:WaitForChild("Backpack")
-local EggsFolder = workspace:WaitForChild("Live"):WaitForChild("Eggs")
+local Live = workspace:WaitForChild("Live")
+local EggsFolder = Live:WaitForChild("Eggs")
+local CreaturesFolder = Live:WaitForChild("Creatures")
 local Remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("HammerHit")
 
 local Zones = {
@@ -34,10 +37,30 @@ local Running = false
 local CurrentEgg = nil
 local Minimized = false
 
--- SwingCooldown dự phòng nếu không đọc được cấu hình game.
+-- AUTO COLLECT
+local AutoCollectRunning = false
+local Collecting = false
+local SavedReturnCFrame = nil
+
+local Rarities = {
+    "Common",
+    "Uncommon",
+    "Rare",
+    "Epic",
+    "Legendary",
+    "Mythic",
+    "Secret",
+    "Cosmic",
+    "Omega"
+}
+
+local SelectedRarity = 1
+local MinimumIncome = 0
+local LastAttempt = {}
+
+-- SwingCooldown dự phòng.
 local SwingCooldown = 0.8
 
--- Tìm cấu hình SwingCooldown trong bộ nhớ game (nếu executor hỗ trợ).
 pcall(function()
     if getgc then
         for _, obj in ipairs(getgc(true)) do
@@ -250,9 +273,9 @@ Make("TextLabel", HomePage, {
 
 Make("TextLabel", HomePage, {
     Position = UDim2.new(0, 0, 0, 45),
-    Size = UDim2.new(1, 0, 0, 75),
+    Size = UDim2.new(1, 0, 0, 110),
     BackgroundTransparency = 1,
-    Text = "ALEXANDRIA AUTO FARM\n\nAuto Equip Laser\nAuto Teleport Egg\nHidden Auto Hit",
+    Text = "ALEXANDRIA AUTO FARM\n\nAuto Equip Laser\nAuto Teleport Egg\nHidden Auto Hit\n\nAuto Collect Wild Creatures",
     TextColor3 = Color3.fromRGB(165, 168, 185),
     TextSize = 13,
     Font = Enum.Font.Gotham,
@@ -331,35 +354,81 @@ local Status = Make("TextLabel", FarmPage, {
     TextWrapped = true
 })
 Round(Status, 8)
+
 --========================================================
--- SETTINGS PAGE
+-- SETTINGS PAGE - AUTO COLLECT
 --========================================================
 
 Make("TextLabel", SettingsPage, {
-    Size = UDim2.new(1, 0, 0, 40),
+    Size = UDim2.new(1, 0, 0, 30),
     BackgroundTransparency = 1,
-    Text = "SETTINGS",
+    Text = "AUTO COLLECT SETTINGS",
     TextColor3 = Color3.fromRGB(240, 240, 250),
     TextSize = 17,
     Font = Enum.Font.GothamBold,
     TextXAlignment = Enum.TextXAlignment.Left
 })
 
-local SettingsInfo = Make("TextLabel", SettingsPage, {
-    Position = UDim2.new(0, 0, 0, 45),
-    Size = UDim2.new(1, 0, 0, 130),
-    BackgroundTransparency = 1,
-    Text = "Swing Cooldown: " .. tostring(SwingCooldown)
-        .. " seconds\n\nAuto Hit: Controlled by Auto Farm"
-        .. "\n\nEgg Folder: Workspace.Live.Eggs",
-    TextColor3 = Color3.fromRGB(175, 178, 190),
+local CollectButton = NewButton(
+    SettingsPage,
+    "AUTO COLLECT: OFF",
+    UDim2.new(0, 0, 0, 38),
+    UDim2.new(0, 190, 0, 38)
+)
+
+local SavePositionButton = NewButton(
+    SettingsPage,
+    "SAVE RETURN POSITION",
+    UDim2.new(0, 205, 0, 38),
+    UDim2.new(0, 195, 0, 38)
+)
+
+local RarityButton = NewButton(
+    SettingsPage,
+    "MIN RARITY: Common",
+    UDim2.new(0, 0, 0, 88),
+    UDim2.new(0, 190, 0, 36)
+)
+
+local IncomeBox = Make("TextBox", SettingsPage, {
+    Position = UDim2.new(0, 205, 0, 88),
+    Size = UDim2.new(0, 195, 0, 36),
+    BackgroundColor3 = Color3.fromRGB(43, 45, 58),
+    Text = "0",
+    PlaceholderText = "Income minimum (100K, 1M...)",
+    PlaceholderColor3 = Color3.fromRGB(145, 148, 160),
+    TextColor3 = Color3.fromRGB(255, 255, 255),
     TextSize = 13,
+    Font = Enum.Font.Gotham,
+    ClearTextOnFocus = false
+})
+Round(IncomeBox, 7)
+
+local CollectStatus = Make("TextLabel", SettingsPage, {
+    Position = UDim2.new(0, 0, 0, 140),
+    Size = UDim2.new(1, 0, 0, 75),
+    BackgroundColor3 = Color3.fromRGB(28, 30, 39),
+    Text = "Collect: Idle\nReturn Position: Not Saved",
+    TextColor3 = Color3.fromRGB(180, 185, 200),
+    TextSize = 12,
+    Font = Enum.Font.Gotham,
+    TextWrapped = true
+})
+Round(CollectStatus, 8)
+
+local SettingsInfo = Make("TextLabel", SettingsPage, {
+    Position = UDim2.new(0, 0, 0, 225),
+    Size = UDim2.new(1, 0, 0, 70),
+    BackgroundTransparency = 1,
+    Text = "Creature Folder: Workspace.Live.Creatures\nPickup: Root.PromptAttachment.PickUp\nAuto Farm hit remains unchanged.",
+    TextColor3 = Color3.fromRGB(155, 158, 175),
+    TextSize = 12,
     Font = Enum.Font.Gotham,
     TextXAlignment = Enum.TextXAlignment.Left
 })
 
 --========================================================
--- FARM LOGIC
+-- COMMON CHARACTER FUNCTIONS
 --========================================================
 
 local function GetCharacter()
@@ -370,6 +439,10 @@ local function GetRoot()
     local character = GetCharacter()
     return character and character:FindFirstChild("HumanoidRootPart")
 end
+
+--========================================================
+-- AUTO EQUIP LASER
+--========================================================
 
 local function EquipLaser()
     local character = GetCharacter()
@@ -382,7 +455,6 @@ local function EquipLaser()
         return false
     end
 
-    -- Kiểm tra Tool đang cầm.
     for _, tool in ipairs(character:GetChildren()) do
         if tool:IsA("Tool") then
             if tool:GetAttribute("Kind") == "Hammer"
@@ -392,7 +464,6 @@ local function EquipLaser()
         end
     end
 
-    -- Tìm Laser trong Backpack.
     local backpack = Player:FindFirstChildOfClass("Backpack")
     if not backpack then
         return false
@@ -415,6 +486,10 @@ local function EquipLaser()
 
     return false
 end
+
+--========================================================
+-- EGG VALIDATION
+--========================================================
 
 local function IsValidEgg(egg)
     if not egg or not egg.Parent then
@@ -500,7 +575,6 @@ end
 
 --========================================================
 -- HIDDEN AUTO HIT
--- Dùng nhịp SwingCooldown thay vì HitInterval cố định.
 --========================================================
 
 local function HitEgg(egg)
@@ -529,7 +603,6 @@ local function HitEgg(egg)
         return false
     end
 
-    -- Kiểm tra tầm đánh theo cấu hình LaserRange nếu tìm thấy.
     local laserRange = nil
 
     pcall(function()
@@ -553,7 +626,6 @@ local function HitEgg(egg)
         return false
     end
 
-    -- Quay mặt về trứng.
     local lookPosition = Vector3.new(
         position.X,
         root.Position.Y,
@@ -564,7 +636,6 @@ local function HitEgg(egg)
         root.CFrame = CFrame.lookAt(root.Position, lookPosition)
     end
 
-    -- Gửi hit theo nhịp SwingCooldown.
     local hitSuccess = pcall(function()
         Remote:FireServer(egg)
     end)
@@ -573,11 +644,312 @@ local function HitEgg(egg)
 end
 
 --========================================================
+-- AUTO COLLECT HELPERS
+--========================================================
+
+local RarityRank = {}
+
+for i, rarity in ipairs(Rarities) do
+    RarityRank[rarity] = i
+end
+
+local function ParseIncome(text)
+    text = tostring(text or "")
+    text = text:gsub("%s+", ""):gsub(",", ""):upper()
+
+    local number = tonumber(text:match("[%d%.]+"))
+    if not number then
+        return nil
+    end
+
+    local suffix = text:match("[KMBTQ]+$") or ""
+
+    local multipliers = {
+        [""] = 1,
+        K = 1e3,
+        M = 1e6,
+        B = 1e9,
+        T = 1e12,
+        QA = 1e15,
+        QI = 1e18
+    }
+
+    return number * (multipliers[suffix] or 1)
+end
+
+local function IsEligibleCreature(creature)
+    if not creature or not creature.Parent then
+        return false
+    end
+
+    if not creature:IsA("Model") then
+        return false
+    end
+
+    if creature:GetAttribute("State") ~= "Wild" then
+        return false
+    end
+
+    local rarity = tostring(creature:GetAttribute("Rarity") or "")
+    local rarityValue = RarityRank[rarity]
+    if not rarityValue then
+        return false
+    end
+
+    if rarityValue < SelectedRarity then
+        return false
+    end
+
+    local income = tonumber(creature:GetAttribute("Income")) or 0
+    if income < MinimumIncome then
+        return false
+    end
+
+    local uid = tostring(creature:GetAttribute("Uid") or "")
+    if uid == "" then
+        return false
+    end
+
+    local root = creature:FindFirstChild("Root")
+    local attachment = root and root:FindFirstChild("PromptAttachment")
+    local prompt = attachment and attachment:FindFirstChild("PickUp")
+
+    if not prompt or not prompt:IsA("ProximityPrompt") then
+        return false
+    end
+
+    if not prompt.Enabled then
+        return false
+    end
+
+    return true
+end
+
+local function FindBestCreature()
+    local root = GetRoot()
+    if not root then
+        return nil
+    end
+
+    local best = nil
+    local bestDistance = math.huge
+
+    for _, creature in ipairs(CreaturesFolder:GetChildren()) do
+        if IsEligibleCreature(creature) then
+            local uid = tostring(creature:GetAttribute("Uid") or "")
+            local last = LastAttempt[uid] or 0
+
+            if os.clock() - last >= 2 then
+                local success, position = pcall(function()
+                    return creature:GetPivot().Position
+                end)
+
+                if success then
+                    local distance = (root.Position - position).Magnitude
+
+                    if distance < bestDistance then
+                        bestDistance = distance
+                        best = creature
+                    end
+                end
+            end
+        end
+    end
+
+    return best
+end
+
+local function ActivatePickupPrompt(prompt)
+    if not prompt or not prompt.Parent or not prompt.Enabled then
+        return false
+    end
+
+    -- Executor hỗ trợ fireproximityprompt.
+    if typeof(fireproximityprompt) == "function" then
+        local success = pcall(function()
+            fireproximityprompt(prompt, 1)
+        end)
+
+        if success then
+            return true
+        end
+    end
+
+    -- Fallback thử giữ prompt bằng InputHold.
+    local success = pcall(function()
+        prompt:InputHoldBegin()
+        task.wait(math.max(prompt.HoldDuration, 0.35) + 0.15)
+        prompt:InputHoldEnd()
+    end)
+
+    return success
+end
+
+local function TeleportToCreature(creature)
+    local root = GetRoot()
+
+    if not root or not creature or not creature.Parent then
+        return false
+    end
+
+    local success, position = pcall(function()
+        return creature:GetPivot().Position
+    end)
+
+    if not success then
+        return false
+    end
+
+    local target = position + Vector3.new(0, 2, 0)
+    root.CFrame = CFrame.lookAt(
+        target,
+        position
+    )
+
+    task.wait(0.25)
+    return true
+end
+
+local function ReturnToSavedPosition()
+    local root = GetRoot()
+
+    if root and SavedReturnCFrame then
+        root.CFrame = SavedReturnCFrame
+        task.wait(0.25)
+    end
+end
+
+--========================================================
+-- COLLECT ONE CREATURE
+--========================================================
+
+local function CollectCreature(creature)
+    if Collecting then
+        return false
+    end
+
+    if not IsEligibleCreature(creature) then
+        return false
+    end
+
+    if not SavedReturnCFrame then
+        CollectStatus.Text = "Collect: Need SAVE RETURN POSITION first"
+        return false
+    end
+
+    local uid = tostring(creature:GetAttribute("Uid") or "")
+    local root = GetRoot()
+
+    if not root then
+        return false
+    end
+
+    local prompt = creature:FindFirstChild("Root")
+        and creature.Root:FindFirstChild("PromptAttachment")
+        and creature.Root.PromptAttachment:FindFirstChild("PickUp")
+
+    if not prompt then
+        return false
+    end
+
+    Collecting = true
+    LastAttempt[uid] = os.clock()
+
+    local petName = tostring(creature:GetAttribute("DisplayName")
+        or creature:GetAttribute("PetId")
+        or "Creature")
+
+    local rarity = tostring(creature:GetAttribute("Rarity") or "?")
+    local income = tonumber(creature:GetAttribute("Income")) or 0
+
+    CollectStatus.Text = "Collect: Going to " .. petName
+        .. "\nRarity: " .. rarity
+        .. " | Income: " .. string.format("%.2f", income)
+
+    local teleported = TeleportToCreature(creature)
+
+    if teleported and creature.Parent and prompt.Parent then
+        CollectStatus.Text = "Collect: Picking up " .. petName
+
+        ActivatePickupPrompt(prompt)
+
+        -- Chờ server xác nhận pet đã được nhặt.
+        local startTime = os.clock()
+        local collected = false
+
+        while os.clock() - startTime < 2.5 do
+            if not creature.Parent then
+                collected = true
+                break
+            end
+
+            if creature:GetAttribute("State") ~= "Wild" then
+                collected = true
+                break
+            end
+
+            if not prompt.Enabled then
+                collected = true
+                break
+            end
+
+            task.wait(0.1)
+        end
+
+        if collected then
+            CollectStatus.Text = "Collect: Picked up " .. petName
+        else
+            CollectStatus.Text = "Collect: Pickup not confirmed - " .. petName
+        end
+    end
+
+    ReturnToSavedPosition()
+
+    Collecting = false
+    task.wait(0.2)
+
+    return true
+end
+
+--========================================================
+-- AUTO COLLECT LOOP
+--========================================================
+
+local function AutoCollectLoop()
+    while AutoCollectRunning do
+        if not SavedReturnCFrame then
+            CollectStatus.Text = "Collect: Save return position first"
+            task.wait(0.8)
+        else
+            local creature = FindBestCreature()
+
+            if creature then
+                CollectCreature(creature)
+            else
+                CollectStatus.Text = "Collect: Watching creatures..."
+                    .. "\nMin Rarity: " .. Rarities[SelectedRarity]
+                    .. "\nMin Income: " .. tostring(MinimumIncome)
+
+                task.wait(0.25)
+            end
+        end
+    end
+
+    Collecting = false
+    CollectStatus.Text = "Collect: OFF"
+end
+
+--========================================================
 -- FARM LOOP
 --========================================================
 
 local function FarmLoop()
     while Running do
+
+        if Collecting then
+            task.wait(0.05)
+            continue
+        end
 
         if not EquipLaser() then
             Status.Text = "Status: Waiting for Laser\n"
@@ -601,28 +973,37 @@ local function FarmLoop()
         Status.Text = "Status: Teleporting\nTarget: " .. egg.Name
         TeleportToEgg(egg)
 
-        -- Giữ mục tiêu và đánh đến khi trứng vỡ.
         local nextHit = 0
 
         while Running and IsValidEgg(egg) do
 
-            if not EquipLaser() then
-                break
+            -- Tạm dừng hit khi Auto Collect đang teleport/nhặt.
+            if Collecting then
+                task.wait(0.05)
+            else
+                if not EquipLaser() then
+                    break
+                end
+
+                local now = os.clock()
+
+                if now >= nextHit then
+                    HitEgg(egg)
+                    nextHit = now + GetHitCooldown()
+                end
+
+                Status.Text = "Status: Farming\nTarget: " .. egg.Name
+                    .. "\nZone: " .. SelectedZone
+                    .. "\nSwing: " .. string.format("%.2f", GetHitCooldown())
+                    .. "s\nAuto Hit: ON"
+
+                task.wait(0.03)
             end
+        end
 
-            local now = os.clock()
-
-            if now >= nextHit then
-                HitEgg(egg)
-                nextHit = now + GetHitCooldown()
-            end
-
-            Status.Text = "Status: Farming\nTarget: " .. egg.Name
-                .. "\nZone: " .. SelectedZone
-                .. "\nSwing: " .. string.format("%.2f", GetHitCooldown())
-                .. "s\nAuto Hit: ON"
-
-            task.wait(0.03)
+        -- Nếu vừa nhặt pet xong, quay lại trứng đang farm.
+        if Running and IsValidEgg(egg) then
+            TeleportToEgg(egg)
         end
 
         CurrentEgg = nil
@@ -634,7 +1015,7 @@ local function FarmLoop()
 end
 
 --========================================================
--- FARM TOGGLE
+-- BUTTON EVENTS
 --========================================================
 
 FarmButton.MouseButton1Click:Connect(function()
@@ -651,6 +1032,68 @@ FarmButton.MouseButton1Click:Connect(function()
 
         CurrentEgg = nil
         Status.Text = "Status: Stopping..."
+    end
+end)
+
+SavePositionButton.MouseButton1Click:Connect(function()
+    local root = GetRoot()
+
+    if not root then
+        CollectStatus.Text = "Save Position: Character not found"
+        return
+    end
+
+    SavedReturnCFrame = root.CFrame
+
+    SavePositionButton.Text = "POSITION SAVED!"
+    SavePositionButton.BackgroundColor3 = Color3.fromRGB(35, 130, 80)
+
+    CollectStatus.Text = "Collect: Return position saved\n"
+        .. tostring(root.Position)
+end)
+
+RarityButton.MouseButton1Click:Connect(function()
+    SelectedRarity = SelectedRarity + 1
+
+    if SelectedRarity > #Rarities then
+        SelectedRarity = 1
+    end
+
+    RarityButton.Text = "MIN RARITY: " .. Rarities[SelectedRarity]
+end)
+
+IncomeBox.FocusLost:Connect(function()
+    local parsed = ParseIncome(IncomeBox.Text)
+
+    if parsed then
+        MinimumIncome = parsed
+        CollectStatus.Text = "Income filter set: " .. IncomeBox.Text
+    else
+        IncomeBox.Text = "0"
+        MinimumIncome = 0
+        CollectStatus.Text = "Income filter reset to 0"
+    end
+end)
+
+CollectButton.MouseButton1Click:Connect(function()
+    AutoCollectRunning = not AutoCollectRunning
+
+    if AutoCollectRunning then
+        if not SavedReturnCFrame then
+            AutoCollectRunning = false
+            CollectStatus.Text = "Collect: Press SAVE RETURN POSITION first"
+            return
+        end
+
+        CollectButton.Text = "AUTO COLLECT: ON"
+        CollectButton.BackgroundColor3 = Color3.fromRGB(35, 130, 80)
+
+        task.spawn(AutoCollectLoop)
+    else
+        CollectButton.Text = "AUTO COLLECT: OFF"
+        CollectButton.BackgroundColor3 = Color3.fromRGB(43, 45, 58)
+
+        CollectStatus.Text = "Collect: Stopping..."
     end
 end)
 
@@ -673,6 +1116,8 @@ end)
 
 Close.MouseButton1Click:Connect(function()
     Running = false
+    AutoCollectRunning = false
+    Collecting = false
     Gui:Destroy()
 end)
 
@@ -722,3 +1167,4 @@ SwitchPage("Home")
 
 print("ALEXANDRIA BEAM AND STEAL AN EGG READY")
 print("SWING COOLDOWN:", SwingCooldown)
+print("AUTO COLLECT READY")
