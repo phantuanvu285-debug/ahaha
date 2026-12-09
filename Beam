@@ -1,0 +1,724 @@
+--========================================================
+-- ALEXANDRIA - BEAM AND STEAL AN EGG
+-- FULL AUTO FARM - SWING COOLDOWN EDITION
+-- AUTO EQUIP LASER + AUTO TELEPORT + HIDDEN AUTO HIT
+--========================================================
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local Player = Players.LocalPlayer
+local Backpack = Player:WaitForChild("Backpack")
+local EggsFolder = workspace:WaitForChild("Live"):WaitForChild("Eggs")
+local Remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("HammerHit")
+
+local Zones = {
+    "Meadow",
+    "Desert Canyon",
+    "Safari Savanna",
+    "Frozen Peaks",
+    "Enchanted Grove",
+    "Haunted Caves",
+    "Jurassic Jungle",
+    "Dragon Volcano",
+    "Candy Land",
+    "Ocean Reef",
+    "Crystal Caverns",
+    "Cloud Kingdom"
+}
+
+local SelectedZone = 1
+local Running = false
+local CurrentEgg = nil
+local Minimized = false
+
+-- SwingCooldown dự phòng nếu không đọc được cấu hình game.
+local SwingCooldown = 0.8
+
+-- Tìm cấu hình SwingCooldown trong bộ nhớ game (nếu executor hỗ trợ).
+pcall(function()
+    if getgc then
+        for _, obj in ipairs(getgc(true)) do
+            if type(obj) == "table" then
+                local value = rawget(obj, "SwingCooldown")
+                if type(value) == "number" and value > 0 then
+                    SwingCooldown = value
+                    break
+                end
+            end
+        end
+    end
+end)
+
+local function GetHitCooldown()
+    local cooldown = SwingCooldown
+
+    if Player:GetAttribute("Pass_x2Swing") then
+        cooldown = cooldown * 0.5
+    end
+
+    return math.max(cooldown, 0.05)
+end
+
+--========================================================
+-- GUI CLEANUP
+--========================================================
+
+pcall(function()
+    local old = CoreGui:FindFirstChild("AlexandriaBeamFarm")
+    if old then old:Destroy() end
+end)
+
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "AlexandriaBeamFarm"
+Gui.ResetOnSpawn = false
+Gui.Parent = CoreGui
+
+local function Make(class, parent, properties)
+    local obj = Instance.new(class)
+    for k, v in pairs(properties) do
+        obj[k] = v
+    end
+    obj.Parent = parent
+    return obj
+end
+
+local function Round(obj, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius)
+    c.Parent = obj
+end
+
+--========================================================
+-- MAIN WINDOW
+--========================================================
+
+local Main = Make("Frame", Gui, {
+    Name = "Main",
+    Size = UDim2.new(0, 570, 0, 390),
+    Position = UDim2.new(0.5, -285, 0.5, -195),
+    BackgroundColor3 = Color3.fromRGB(20, 21, 28),
+    BorderSizePixel = 0
+})
+Round(Main, 12)
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(65, 68, 85)
+Stroke.Thickness = 1
+Stroke.Parent = Main
+
+local Header = Make("Frame", Main, {
+    Size = UDim2.new(1, 0, 0, 45),
+    BackgroundColor3 = Color3.fromRGB(29, 30, 40),
+    BorderSizePixel = 0
+})
+Round(Header, 12)
+
+Make("TextLabel", Header, {
+    Position = UDim2.new(0, 15, 0, 0),
+    Size = UDim2.new(0, 280, 1, 0),
+    BackgroundTransparency = 1,
+    Text = "Λ ALEXANDRIA",
+    TextColor3 = Color3.fromRGB(235, 235, 245),
+    TextSize = 18,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left
+})
+
+local Minimize = Make("TextButton", Header, {
+    Position = UDim2.new(1, -75, 0, 7),
+    Size = UDim2.new(0, 28, 0, 28),
+    BackgroundColor3 = Color3.fromRGB(55, 57, 70),
+    Text = "—",
+    TextColor3 = Color3.new(1, 1, 1),
+    TextSize = 18,
+    Font = Enum.Font.GothamBold
+})
+Round(Minimize, 6)
+
+local Close = Make("TextButton", Header, {
+    Position = UDim2.new(1, -40, 0, 7),
+    Size = UDim2.new(0, 28, 0, 28),
+    BackgroundColor3 = Color3.fromRGB(150, 55, 65),
+    Text = "X",
+    TextColor3 = Color3.new(1, 1, 1),
+    TextSize = 14,
+    Font = Enum.Font.GothamBold
+})
+Round(Close, 6)
+
+--========================================================
+-- SIDEBAR
+--========================================================
+
+local Sidebar = Make("Frame", Main, {
+    Position = UDim2.new(0, 0, 0, 45),
+    Size = UDim2.new(0, 125, 1, -45),
+    BackgroundColor3 = Color3.fromRGB(25, 26, 35),
+    BorderSizePixel = 0
+})
+
+local Content = Make("Frame", Main, {
+    Position = UDim2.new(0, 135, 0, 55),
+    Size = UDim2.new(1, -145, 1, -65),
+    BackgroundTransparency = 1
+})
+
+local function NewButton(parent, text, position, size)
+    local b = Make("TextButton", parent, {
+        Position = position,
+        Size = size,
+        BackgroundColor3 = Color3.fromRGB(43, 45, 58),
+        Text = text,
+        TextColor3 = Color3.fromRGB(235, 235, 240),
+        TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        BorderSizePixel = 0
+    })
+    Round(b, 7)
+    return b
+end
+
+local Pages = {}
+
+local function CreatePage(name)
+    local page = Make("Frame", Content, {
+        Name = name,
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Visible = false
+    })
+    Pages[name] = page
+    return page
+end
+
+local HomePage = CreatePage("Home")
+local FarmPage = CreatePage("Farm")
+local SettingsPage = CreatePage("Settings")
+
+local function SwitchPage(name)
+    for pageName, page in pairs(Pages) do
+        page.Visible = pageName == name
+    end
+end
+
+local HomeTab = NewButton(
+    Sidebar, "HOME",
+    UDim2.new(0, 10, 0, 15),
+    UDim2.new(1, -20, 0, 38)
+)
+
+local FarmTab = NewButton(
+    Sidebar, "FARM",
+    UDim2.new(0, 10, 0, 60),
+    UDim2.new(1, -20, 0, 38)
+)
+
+local SettingsTab = NewButton(
+    Sidebar, "SETTINGS",
+    UDim2.new(0, 10, 0, 105),
+    UDim2.new(1, -20, 0, 38)
+)
+
+HomeTab.MouseButton1Click:Connect(function()
+    SwitchPage("Home")
+end)
+
+FarmTab.MouseButton1Click:Connect(function()
+    SwitchPage("Farm")
+end)
+
+SettingsTab.MouseButton1Click:Connect(function()
+    SwitchPage("Settings")
+end)
+
+--========================================================
+-- HOME PAGE
+--========================================================
+
+Make("TextLabel", HomePage, {
+    Size = UDim2.new(1, 0, 0, 40),
+    BackgroundTransparency = 1,
+    Text = "BEAM AND STEAL AN EGG",
+    TextColor3 = Color3.fromRGB(240, 240, 250),
+    TextSize = 18,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left
+})
+
+Make("TextLabel", HomePage, {
+    Position = UDim2.new(0, 0, 0, 45),
+    Size = UDim2.new(1, 0, 0, 75),
+    BackgroundTransparency = 1,
+    Text = "ALEXANDRIA AUTO FARM\n\nAuto Equip Laser\nAuto Teleport Egg\nHidden Auto Hit",
+    TextColor3 = Color3.fromRGB(165, 168, 185),
+    TextSize = 13,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left
+})
+
+--========================================================
+-- FARM PAGE
+--========================================================
+
+Make("TextLabel", FarmPage, {
+    Size = UDim2.new(1, 0, 0, 35),
+    BackgroundTransparency = 1,
+    Text = "AUTO FARM",
+    TextColor3 = Color3.fromRGB(240, 240, 250),
+    TextSize = 17,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left
+})
+
+local FarmButton = NewButton(
+    FarmPage,
+    "AUTO FARM: OFF",
+    UDim2.new(0, 0, 0, 45),
+    UDim2.new(0, 190, 0, 42)
+)
+
+local ZoneButton = NewButton(
+    FarmPage,
+    "ZONE: 1 - Meadow",
+    UDim2.new(0, 0, 0, 105),
+    UDim2.new(0, 230, 0, 38)
+)
+
+local ZoneList = Make("ScrollingFrame", FarmPage, {
+    Position = UDim2.new(0, 0, 0, 148),
+    Size = UDim2.new(0, 230, 0, 150),
+    BackgroundColor3 = Color3.fromRGB(27, 28, 37),
+    BorderSizePixel = 0,
+    ScrollBarThickness = 4,
+    CanvasSize = UDim2.new(0, 0, 0, #Zones * 34),
+    Visible = false
+})
+
+local ZoneLayout = Instance.new("UIListLayout")
+ZoneLayout.Padding = UDim.new(0, 3)
+ZoneLayout.Parent = ZoneList
+
+for i, zone in ipairs(Zones) do
+    local button = NewButton(
+        ZoneList,
+        "ZONE " .. i .. " - " .. zone,
+        UDim2.new(),
+        UDim2.new(1, -5, 0, 30)
+    )
+
+    button.MouseButton1Click:Connect(function()
+        SelectedZone = i
+        ZoneButton.Text = "ZONE: " .. i .. " - " .. zone
+        ZoneList.Visible = false
+    end)
+end
+
+ZoneButton.MouseButton1Click:Connect(function()
+    ZoneList.Visible = not ZoneList.Visible
+end)
+
+local Status = Make("TextLabel", FarmPage, {
+    Position = UDim2.new(0, 250, 0, 45),
+    Size = UDim2.new(1, -250, 0, 110),
+    BackgroundColor3 = Color3.fromRGB(28, 30, 39),
+    Text = "Status: Idle\nTarget: None\nAuto Hit: Hidden",
+    TextColor3 = Color3.fromRGB(180, 185, 200),
+    TextSize = 12,
+    Font = Enum.Font.Gotham,
+    TextWrapped = true
+})
+Round(Status, 8)
+--========================================================
+-- SETTINGS PAGE
+--========================================================
+
+Make("TextLabel", SettingsPage, {
+    Size = UDim2.new(1, 0, 0, 40),
+    BackgroundTransparency = 1,
+    Text = "SETTINGS",
+    TextColor3 = Color3.fromRGB(240, 240, 250),
+    TextSize = 17,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left
+})
+
+local SettingsInfo = Make("TextLabel", SettingsPage, {
+    Position = UDim2.new(0, 0, 0, 45),
+    Size = UDim2.new(1, 0, 0, 130),
+    BackgroundTransparency = 1,
+    Text = "Swing Cooldown: " .. tostring(SwingCooldown)
+        .. " seconds\n\nAuto Hit: Controlled by Auto Farm"
+        .. "\n\nEgg Folder: Workspace.Live.Eggs",
+    TextColor3 = Color3.fromRGB(175, 178, 190),
+    TextSize = 13,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left
+})
+
+--========================================================
+-- FARM LOGIC
+--========================================================
+
+local function GetCharacter()
+    return Player.Character
+end
+
+local function GetRoot()
+    local character = GetCharacter()
+    return character and character:FindFirstChild("HumanoidRootPart")
+end
+
+local function EquipLaser()
+    local character = GetCharacter()
+    if not character then
+        return false
+    end
+
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    if not humanoid then
+        return false
+    end
+
+    -- Kiểm tra Tool đang cầm.
+    for _, tool in ipairs(character:GetChildren()) do
+        if tool:IsA("Tool") then
+            if tool:GetAttribute("Kind") == "Hammer"
+                or tool.Name:lower():find("laser") then
+                return true
+            end
+        end
+    end
+
+    -- Tìm Laser trong Backpack.
+    local backpack = Player:FindFirstChildOfClass("Backpack")
+    if not backpack then
+        return false
+    end
+
+    for _, tool in ipairs(backpack:GetChildren()) do
+        if tool:IsA("Tool") then
+            if tool:GetAttribute("Kind") == "Hammer"
+                or tool.Name:lower():find("laser") then
+
+                local success = pcall(function()
+                    humanoid:EquipTool(tool)
+                end)
+
+                task.wait(0.3)
+                return success
+            end
+        end
+    end
+
+    return false
+end
+
+local function IsValidEgg(egg)
+    if not egg or not egg.Parent then
+        return false
+    end
+
+    if egg:GetAttribute("Hatching") then
+        return false
+    end
+
+    local reservedFor = egg:GetAttribute("ReservedFor")
+    local reservedUntil = egg:GetAttribute("ReservedUntil") or 0
+
+    if reservedFor
+        and reservedFor ~= Player.UserId
+        and workspace:GetServerTimeNow() < reservedUntil then
+        return false
+    end
+
+    local zone = tonumber(egg:GetAttribute("Zone"))
+    if zone ~= SelectedZone then
+        return false
+    end
+
+    local hp = tonumber(egg:GetAttribute("HP"))
+    if hp and hp <= 0 then
+        return false
+    end
+
+    return true
+end
+
+local function FindNearestEgg()
+    local root = GetRoot()
+    if not root then
+        return nil
+    end
+
+    local nearest = nil
+    local nearestDistance = math.huge
+
+    for _, egg in ipairs(EggsFolder:GetChildren()) do
+        if IsValidEgg(egg) then
+            local success, position = pcall(function()
+                return egg:GetPivot().Position
+            end)
+
+            if success then
+                local distance = (root.Position - position).Magnitude
+
+                if distance < nearestDistance then
+                    nearestDistance = distance
+                    nearest = egg
+                end
+            end
+        end
+    end
+
+    return nearest
+end
+
+local function TeleportToEgg(egg)
+    local root = GetRoot()
+
+    if not root or not egg or not egg.Parent then
+        return false
+    end
+
+    local success, position = pcall(function()
+        return egg:GetPivot().Position
+    end)
+
+    if not success then
+        return false
+    end
+
+    local targetPosition = position + Vector3.new(0, 3, 8)
+    root.CFrame = CFrame.lookAt(targetPosition, position)
+
+    task.wait(0.4)
+    return true
+end
+
+--========================================================
+-- HIDDEN AUTO HIT
+-- Dùng nhịp SwingCooldown thay vì HitInterval cố định.
+--========================================================
+
+local function HitEgg(egg)
+    if not IsValidEgg(egg) then
+        return false
+    end
+
+    local character = GetCharacter()
+    local root = GetRoot()
+
+    if not character or not root then
+        return false
+    end
+
+    local tool = character:FindFirstChildOfClass("Tool")
+
+    if not tool or tool:GetAttribute("Kind") ~= "Hammer" then
+        return false
+    end
+
+    local success, position = pcall(function()
+        return egg:GetBoundingBox().Position
+    end)
+
+    if not success then
+        return false
+    end
+
+    -- Kiểm tra tầm đánh theo cấu hình LaserRange nếu tìm thấy.
+    local laserRange = nil
+
+    pcall(function()
+        if getgc then
+            for _, obj in ipairs(getgc(true)) do
+                if type(obj) == "table" then
+                    local value = rawget(obj, "LaserRange")
+                    if type(value) == "number" then
+                        laserRange = value
+                        break
+                    end
+                end
+            end
+        end
+    end)
+
+    local radius = tonumber(egg:GetAttribute("Radius")) or 0
+
+    if laserRange and (position - root.Position).Magnitude
+        > laserRange + radius then
+        return false
+    end
+
+    -- Quay mặt về trứng.
+    local lookPosition = Vector3.new(
+        position.X,
+        root.Position.Y,
+        position.Z
+    )
+
+    if (lookPosition - root.Position).Magnitude > 0.5 then
+        root.CFrame = CFrame.lookAt(root.Position, lookPosition)
+    end
+
+    -- Gửi hit theo nhịp SwingCooldown.
+    local hitSuccess = pcall(function()
+        Remote:FireServer(egg)
+    end)
+
+    return hitSuccess
+end
+
+--========================================================
+-- FARM LOOP
+--========================================================
+
+local function FarmLoop()
+    while Running do
+
+        if not EquipLaser() then
+            Status.Text = "Status: Waiting for Laser\n"
+                .. "Không tìm thấy Laser"
+            task.wait(1)
+            continue
+        end
+
+        local egg = FindNearestEgg()
+
+        if not egg then
+            CurrentEgg = nil
+            Status.Text = "Status: Searching Eggs\nZone: "
+                .. SelectedZone
+            task.wait(1)
+            continue
+        end
+
+        CurrentEgg = egg
+
+        Status.Text = "Status: Teleporting\nTarget: " .. egg.Name
+        TeleportToEgg(egg)
+
+        -- Giữ mục tiêu và đánh đến khi trứng vỡ.
+        local nextHit = 0
+
+        while Running and IsValidEgg(egg) do
+
+            if not EquipLaser() then
+                break
+            end
+
+            local now = os.clock()
+
+            if now >= nextHit then
+                HitEgg(egg)
+                nextHit = now + GetHitCooldown()
+            end
+
+            Status.Text = "Status: Farming\nTarget: " .. egg.Name
+                .. "\nZone: " .. SelectedZone
+                .. "\nSwing: " .. string.format("%.2f", GetHitCooldown())
+                .. "s\nAuto Hit: ON"
+
+            task.wait(0.03)
+        end
+
+        CurrentEgg = nil
+        task.wait(0.2)
+    end
+
+    CurrentEgg = nil
+    Status.Text = "Status: Idle\nAuto Hit: OFF"
+end
+
+--========================================================
+-- FARM TOGGLE
+--========================================================
+
+FarmButton.MouseButton1Click:Connect(function()
+    Running = not Running
+
+    if Running then
+        FarmButton.Text = "AUTO FARM: ON"
+        FarmButton.BackgroundColor3 = Color3.fromRGB(35, 130, 80)
+
+        task.spawn(FarmLoop)
+    else
+        FarmButton.Text = "AUTO FARM: OFF"
+        FarmButton.BackgroundColor3 = Color3.fromRGB(43, 45, 58)
+
+        CurrentEgg = nil
+        Status.Text = "Status: Stopping..."
+    end
+end)
+
+--========================================================
+-- MINIMIZE / CLOSE
+--========================================================
+
+Minimize.MouseButton1Click:Connect(function()
+    Minimized = not Minimized
+
+    Content.Visible = not Minimized
+    Sidebar.Visible = not Minimized
+
+    Main.Size = Minimized
+        and UDim2.new(0, 570, 0, 45)
+        or UDim2.new(0, 570, 0, 390)
+
+    Minimize.Text = Minimized and "+" or "—"
+end)
+
+Close.MouseButton1Click:Connect(function()
+    Running = false
+    Gui:Destroy()
+end)
+
+--========================================================
+-- DRAG WINDOW
+--========================================================
+
+local Dragging = false
+local DragStart
+local StartPosition
+
+Header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+
+        Dragging = true
+        DragStart = input.Position
+        StartPosition = Main.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if Dragging and (
+        input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch
+    ) then
+
+        local delta = input.Position - DragStart
+
+        Main.Position = UDim2.new(
+            StartPosition.X.Scale,
+            StartPosition.X.Offset + delta.X,
+            StartPosition.Y.Scale,
+            StartPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        Dragging = false
+    end
+end)
+
+SwitchPage("Home")
+
+print("ALEXANDRIA BEAM AND STEAL AN EGG READY")
+print("SWING COOLDOWN:", SwingCooldown)
