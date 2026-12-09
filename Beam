@@ -325,7 +325,7 @@ end
 
 local FarmTab = NewButton(
     Sidebar,
-    "HOME",
+    "FARM",
     UDim2.new(0, 10, 0, 15),
     UDim2.new(1, -20, 0, 38)
 )
