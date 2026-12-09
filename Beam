@@ -2,7 +2,7 @@
 -- ALEXANDRIA - BEAM AND STEAL AN EGG
 -- FULL AUTO FARM + AUTO COLLECT
 -- AUTO EQUIP LASER + AUTO TELEPORT + HIDDEN AUTO HIT
--- AUTO COLLECT WILD CREATURES + RARITY/INCOME FILTER
+-- AUTO COLLECT WILD CREATURES + MULTI RARITY + INCOME
 --========================================================
 
 local Players = game:GetService("Players")
@@ -32,16 +32,6 @@ local Zones = {
     "Cloud Kingdom"
 }
 
-local SelectedZone = 1
-local Running = false
-local CurrentEgg = nil
-local Minimized = false
-
--- AUTO COLLECT
-local AutoCollectRunning = false
-local Collecting = false
-local SavedReturnCFrame = nil
-
 local Rarities = {
     "Common",
     "Uncommon",
@@ -54,11 +44,41 @@ local Rarities = {
     "Omega"
 }
 
-local SelectedRarity = 1
+local SelectedZone = 1
+local Running = false
+local CurrentEgg = nil
+local Minimized = false
+
+--========================================================
+-- AUTO COLLECT CONFIG
+--========================================================
+
+local AutoCollectRunning = false
+local Collecting = false
+
+-- Tọa độ lấy từ ảnh người dùng
+local SavedReturnCFrame = CFrame.new(
+    4.416449069976807,
+    2.6982033252716064,
+    24.633699417114258
+)
+
+-- Mặc định chọn Common: cho phép tất cả rarity
+local SelectedRarities = {
+    Common = true,
+    Uncommon = false,
+    Rare = false,
+    Epic = false,
+    Legendary = false,
+    Mythic = false,
+    Secret = false,
+    Cosmic = false,
+    Omega = false
+}
+
 local MinimumIncome = 0
 local LastAttempt = {}
 
--- SwingCooldown dự phòng.
 local SwingCooldown = 0.8
 
 pcall(function()
@@ -91,7 +111,9 @@ end
 
 pcall(function()
     local old = CoreGui:FindFirstChild("AlexandriaBeamFarm")
-    if old then old:Destroy() end
+    if old then
+        old:Destroy()
+    end
 end)
 
 local Gui = Instance.new("ScreenGui")
@@ -101,9 +123,11 @@ Gui.Parent = CoreGui
 
 local function Make(class, parent, properties)
     local obj = Instance.new(class)
+
     for k, v in pairs(properties) do
         obj[k] = v
     end
+
     obj.Parent = parent
     return obj
 end
@@ -114,14 +138,31 @@ local function Round(obj, radius)
     c.Parent = obj
 end
 
+local function NewButton(parent, text, position, size)
+    local b = Make("TextButton", parent, {
+        Position = position,
+        Size = size,
+        BackgroundColor3 = Color3.fromRGB(43, 45, 58),
+        Text = text,
+        TextColor3 = Color3.fromRGB(235, 235, 240),
+        TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        BorderSizePixel = 0,
+        AutoButtonColor = true
+    })
+
+    Round(b, 7)
+    return b
+end
+
 --========================================================
 -- MAIN WINDOW
 --========================================================
 
 local Main = Make("Frame", Gui, {
     Name = "Main",
-    Size = UDim2.new(0, 570, 0, 390),
-    Position = UDim2.new(0.5, -285, 0.5, -195),
+    Size = UDim2.new(0, 570, 0, 500),
+    Position = UDim2.new(0.5, -285, 0.5, -250),
     BackgroundColor3 = Color3.fromRGB(20, 21, 28),
     BorderSizePixel = 0
 })
@@ -150,27 +191,20 @@ Make("TextLabel", Header, {
     TextXAlignment = Enum.TextXAlignment.Left
 })
 
-local Minimize = Make("TextButton", Header, {
-    Position = UDim2.new(1, -75, 0, 7),
-    Size = UDim2.new(0, 28, 0, 28),
-    BackgroundColor3 = Color3.fromRGB(55, 57, 70),
-    Text = "—",
-    TextColor3 = Color3.new(1, 1, 1),
-    TextSize = 18,
-    Font = Enum.Font.GothamBold
-})
-Round(Minimize, 6)
+local Minimize = NewButton(
+    Header,
+    "—",
+    UDim2.new(1, -75, 0, 7),
+    UDim2.new(0, 28, 0, 28)
+)
 
-local Close = Make("TextButton", Header, {
-    Position = UDim2.new(1, -40, 0, 7),
-    Size = UDim2.new(0, 28, 0, 28),
-    BackgroundColor3 = Color3.fromRGB(150, 55, 65),
-    Text = "X",
-    TextColor3 = Color3.new(1, 1, 1),
-    TextSize = 14,
-    Font = Enum.Font.GothamBold
-})
-Round(Close, 6)
+local Close = NewButton(
+    Header,
+    "X",
+    UDim2.new(1, -40, 0, 7),
+    UDim2.new(0, 28, 0, 28)
+)
+Close.BackgroundColor3 = Color3.fromRGB(150, 55, 65)
 
 --========================================================
 -- SIDEBAR
@@ -189,21 +223,6 @@ local Content = Make("Frame", Main, {
     BackgroundTransparency = 1
 })
 
-local function NewButton(parent, text, position, size)
-    local b = Make("TextButton", parent, {
-        Position = position,
-        Size = size,
-        BackgroundColor3 = Color3.fromRGB(43, 45, 58),
-        Text = text,
-        TextColor3 = Color3.fromRGB(235, 235, 240),
-        TextSize = 13,
-        Font = Enum.Font.GothamBold,
-        BorderSizePixel = 0
-    })
-    Round(b, 7)
-    return b
-end
-
 local Pages = {}
 
 local function CreatePage(name)
@@ -213,13 +232,13 @@ local function CreatePage(name)
         BackgroundTransparency = 1,
         Visible = false
     })
+
     Pages[name] = page
     return page
 end
 
 local HomePage = CreatePage("Home")
 local FarmPage = CreatePage("Farm")
-local SettingsPage = CreatePage("Settings")
 
 local function SwitchPage(name)
     for pageName, page in pairs(Pages) do
@@ -228,20 +247,16 @@ local function SwitchPage(name)
 end
 
 local HomeTab = NewButton(
-    Sidebar, "HOME",
+    Sidebar,
+    "HOME",
     UDim2.new(0, 10, 0, 15),
     UDim2.new(1, -20, 0, 38)
 )
 
 local FarmTab = NewButton(
-    Sidebar, "FARM",
+    Sidebar,
+    "FARM",
     UDim2.new(0, 10, 0, 60),
-    UDim2.new(1, -20, 0, 38)
-)
-
-local SettingsTab = NewButton(
-    Sidebar, "SETTINGS",
-    UDim2.new(0, 10, 0, 105),
     UDim2.new(1, -20, 0, 38)
 )
 
@@ -251,10 +266,6 @@ end)
 
 FarmTab.MouseButton1Click:Connect(function()
     SwitchPage("Farm")
-end)
-
-SettingsTab.MouseButton1Click:Connect(function()
-    SwitchPage("Settings")
 end)
 
 --========================================================
@@ -273,9 +284,9 @@ Make("TextLabel", HomePage, {
 
 Make("TextLabel", HomePage, {
     Position = UDim2.new(0, 0, 0, 45),
-    Size = UDim2.new(1, 0, 0, 110),
+    Size = UDim2.new(1, 0, 0, 150),
     BackgroundTransparency = 1,
-    Text = "ALEXANDRIA AUTO FARM\n\nAuto Equip Laser\nAuto Teleport Egg\nHidden Auto Hit\n\nAuto Collect Wild Creatures",
+    Text = "ALEXANDRIA AUTO FARM\n\nAuto Equip Laser\nAuto Teleport Egg\nHidden Auto Hit\n\nAuto Collect Wild Creatures\nMulti Rarity Filter\nIncome Filter",
     TextColor3 = Color3.fromRGB(165, 168, 185),
     TextSize = 13,
     Font = Enum.Font.Gotham,
@@ -287,7 +298,7 @@ Make("TextLabel", HomePage, {
 --========================================================
 
 Make("TextLabel", FarmPage, {
-    Size = UDim2.new(1, 0, 0, 35),
+    Size = UDim2.new(1, 0, 0, 30),
     BackgroundTransparency = 1,
     Text = "AUTO FARM",
     TextColor3 = Color3.fromRGB(240, 240, 250),
@@ -299,25 +310,26 @@ Make("TextLabel", FarmPage, {
 local FarmButton = NewButton(
     FarmPage,
     "AUTO FARM: OFF",
-    UDim2.new(0, 0, 0, 45),
-    UDim2.new(0, 190, 0, 42)
+    UDim2.new(0, 0, 0, 38),
+    UDim2.new(0, 190, 0, 38)
 )
 
 local ZoneButton = NewButton(
     FarmPage,
     "ZONE: 1 - Meadow",
-    UDim2.new(0, 0, 0, 105),
-    UDim2.new(0, 230, 0, 38)
+    UDim2.new(0, 0, 0, 85),
+    UDim2.new(0, 230, 0, 35)
 )
 
 local ZoneList = Make("ScrollingFrame", FarmPage, {
-    Position = UDim2.new(0, 0, 0, 148),
-    Size = UDim2.new(0, 230, 0, 150),
+    Position = UDim2.new(0, 0, 0, 123),
+    Size = UDim2.new(0, 230, 0, 145),
     BackgroundColor3 = Color3.fromRGB(27, 28, 37),
     BorderSizePixel = 0,
     ScrollBarThickness = 4,
     CanvasSize = UDim2.new(0, 0, 0, #Zones * 34),
-    Visible = false
+    Visible = false,
+    ZIndex = 5
 })
 
 local ZoneLayout = Instance.new("UIListLayout")
@@ -332,6 +344,8 @@ for i, zone in ipairs(Zones) do
         UDim2.new(1, -5, 0, 30)
     )
 
+    button.ZIndex = 6
+
     button.MouseButton1Click:Connect(function()
         SelectedZone = i
         ZoneButton.Text = "ZONE: " .. i .. " - " .. zone
@@ -344,10 +358,10 @@ ZoneButton.MouseButton1Click:Connect(function()
 end)
 
 local Status = Make("TextLabel", FarmPage, {
-    Position = UDim2.new(0, 250, 0, 45),
-    Size = UDim2.new(1, -250, 0, 110),
+    Position = UDim2.new(0, 245, 0, 38),
+    Size = UDim2.new(1, -245, 0, 82),
     BackgroundColor3 = Color3.fromRGB(28, 30, 39),
-    Text = "Status: Idle\nTarget: None\nAuto Hit: Hidden",
+    Text = "Farm: Idle\nTarget: None\nAuto Hit: Hidden",
     TextColor3 = Color3.fromRGB(180, 185, 200),
     TextSize = 12,
     Font = Enum.Font.Gotham,
@@ -356,46 +370,47 @@ local Status = Make("TextLabel", FarmPage, {
 Round(Status, 8)
 
 --========================================================
--- SETTINGS PAGE - AUTO COLLECT
+-- AUTO COLLECT SECTION - FARM PAGE
 --========================================================
 
-Make("TextLabel", SettingsPage, {
-    Size = UDim2.new(1, 0, 0, 30),
+Make("Frame", FarmPage, {
+    Position = UDim2.new(0, 0, 0, 145),
+    Size = UDim2.new(1, 0, 0, 1),
+    BackgroundColor3 = Color3.fromRGB(65, 68, 85),
+    BorderSizePixel = 0
+})
+
+Make("TextLabel", FarmPage, {
+    Position = UDim2.new(0, 0, 0, 155),
+    Size = UDim2.new(1, 0, 0, 28),
     BackgroundTransparency = 1,
-    Text = "AUTO COLLECT SETTINGS",
+    Text = "AUTO COLLECT",
     TextColor3 = Color3.fromRGB(240, 240, 250),
-    TextSize = 17,
+    TextSize = 16,
     Font = Enum.Font.GothamBold,
     TextXAlignment = Enum.TextXAlignment.Left
 })
 
 local CollectButton = NewButton(
-    SettingsPage,
+    FarmPage,
     "AUTO COLLECT: OFF",
-    UDim2.new(0, 0, 0, 38),
+    UDim2.new(0, 0, 0, 190),
     UDim2.new(0, 190, 0, 38)
 )
 
-local SavePositionButton = NewButton(
-    SettingsPage,
-    "SAVE RETURN POSITION",
-    UDim2.new(0, 205, 0, 38),
+local RarityButton = NewButton(
+    FarmPage,
+    "SELECT RARITIES ▼",
+    UDim2.new(0, 205, 0, 190),
     UDim2.new(0, 195, 0, 38)
 )
 
-local RarityButton = NewButton(
-    SettingsPage,
-    "MIN RARITY: Common",
-    UDim2.new(0, 0, 0, 88),
-    UDim2.new(0, 190, 0, 36)
-)
-
-local IncomeBox = Make("TextBox", SettingsPage, {
-    Position = UDim2.new(0, 205, 0, 88),
-    Size = UDim2.new(0, 195, 0, 36),
+local IncomeBox = Make("TextBox", FarmPage, {
+    Position = UDim2.new(0, 0, 0, 240),
+    Size = UDim2.new(0, 190, 0, 36),
     BackgroundColor3 = Color3.fromRGB(43, 45, 58),
     Text = "0",
-    PlaceholderText = "Income minimum (100K, 1M...)",
+    PlaceholderText = "Income: 1K / 1M / 1B",
     PlaceholderColor3 = Color3.fromRGB(145, 148, 160),
     TextColor3 = Color3.fromRGB(255, 255, 255),
     TextSize = 13,
@@ -404,31 +419,99 @@ local IncomeBox = Make("TextBox", SettingsPage, {
 })
 Round(IncomeBox, 7)
 
-local CollectStatus = Make("TextLabel", SettingsPage, {
-    Position = UDim2.new(0, 0, 0, 140),
-    Size = UDim2.new(1, 0, 0, 75),
-    BackgroundColor3 = Color3.fromRGB(28, 30, 39),
-    Text = "Collect: Idle\nReturn Position: Not Saved",
-    TextColor3 = Color3.fromRGB(180, 185, 200),
-    TextSize = 12,
-    Font = Enum.Font.Gotham,
-    TextWrapped = true
-})
-Round(CollectStatus, 8)
-
-local SettingsInfo = Make("TextLabel", SettingsPage, {
-    Position = UDim2.new(0, 0, 0, 225),
-    Size = UDim2.new(1, 0, 0, 70),
+local IncomeLabel = Make("TextLabel", FarmPage, {
+    Position = UDim2.new(0, 205, 0, 240),
+    Size = UDim2.new(0, 195, 0, 36),
     BackgroundTransparency = 1,
-    Text = "Creature Folder: Workspace.Live.Creatures\nPickup: Root.PromptAttachment.PickUp\nAuto Farm hit remains unchanged.",
-    TextColor3 = Color3.fromRGB(155, 158, 175),
+    Text = "MINIMUM INCOME / S",
+    TextColor3 = Color3.fromRGB(165, 168, 185),
     TextSize = 12,
-    Font = Enum.Font.Gotham,
+    Font = Enum.Font.GothamBold,
     TextXAlignment = Enum.TextXAlignment.Left
 })
 
+-- Rarity dropdown
+local RarityList = Make("ScrollingFrame", FarmPage, {
+    Position = UDim2.new(0, 205, 0, 231),
+    Size = UDim2.new(0, 195, 0, 155),
+    BackgroundColor3 = Color3.fromRGB(27, 28, 37),
+    BorderSizePixel = 0,
+    ScrollBarThickness = 4,
+    CanvasSize = UDim2.new(0, 0, 0, #Rarities * 32),
+    Visible = false,
+    ZIndex = 20
+})
+Round(RarityList, 7)
+
+local RarityLayout = Instance.new("UIListLayout")
+RarityLayout.Padding = UDim.new(0, 2)
+RarityLayout.Parent = RarityList
+
+local RarityButtons = {}
+
+local function UpdateRarityButton()
+    local count = 0
+
+    for _, rarity in ipairs(Rarities) do
+        if SelectedRarities[rarity] then
+            count = count + 1
+        end
+    end
+
+    RarityButton.Text = "RARITIES: " .. count .. " SELECTED ▼"
+end
+
+for _, rarity in ipairs(Rarities) do
+    local button = NewButton(
+        RarityList,
+        "",
+        UDim2.new(),
+        UDim2.new(1, -5, 0, 29)
+    )
+
+    button.ZIndex = 21
+    RarityButtons[rarity] = button
+
+    local function UpdateButton()
+        local selected = SelectedRarities[rarity]
+
+        button.Text = (selected and "✓  " or "□  ") .. rarity
+        button.BackgroundColor3 = selected
+            and Color3.fromRGB(35, 105, 75)
+            or Color3.fromRGB(43, 45, 58)
+    end
+
+    UpdateButton()
+
+    button.MouseButton1Click:Connect(function()
+        SelectedRarities[rarity] = not SelectedRarities[rarity]
+
+        UpdateButton()
+        UpdateRarityButton()
+    end)
+end
+
+UpdateRarityButton()
+
+RarityButton.MouseButton1Click:Connect(function()
+    RarityList.Visible = not RarityList.Visible
+end)
+
+local CollectStatus = Make("TextLabel", FarmPage, {
+    Position = UDim2.new(0, 0, 0, 290),
+    Size = UDim2.new(1, 0, 0, 105),
+    BackgroundColor3 = Color3.fromRGB(28, 30, 39),
+    Text = "Collect: Idle\nReturn Position: Preset\nIncome: 0",
+    TextColor3 = Color3.fromRGB(180, 185, 200),
+    TextSize = 12,
+    Font = Enum.Font.Gotham,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left
+})
+Round(CollectStatus, 8)
+
 --========================================================
--- COMMON CHARACTER FUNCTIONS
+-- CHARACTER FUNCTIONS
 --========================================================
 
 local function GetCharacter()
@@ -610,6 +693,7 @@ local function HitEgg(egg)
             for _, obj in ipairs(getgc(true)) do
                 if type(obj) == "table" then
                     local value = rawget(obj, "LaserRange")
+
                     if type(value) == "number" then
                         laserRange = value
                         break
@@ -644,25 +728,22 @@ local function HitEgg(egg)
 end
 
 --========================================================
--- AUTO COLLECT HELPERS
+-- INCOME PARSER
 --========================================================
-
-local RarityRank = {}
-
-for i, rarity in ipairs(Rarities) do
-    RarityRank[rarity] = i
-end
 
 local function ParseIncome(text)
     text = tostring(text or "")
-    text = text:gsub("%s+", ""):gsub(",", ""):upper()
+    text = text:gsub("%s+", "")
+        :gsub(",", "")
+        :upper()
 
     local number = tonumber(text:match("[%d%.]+"))
+
     if not number then
         return nil
     end
 
-    local suffix = text:match("[KMBTQ]+$") or ""
+    local suffix = text:match("[A-Z]+$") or ""
 
     local multipliers = {
         [""] = 1,
@@ -671,10 +752,45 @@ local function ParseIncome(text)
         B = 1e9,
         T = 1e12,
         QA = 1e15,
-        QI = 1e18
+        QI = 1e18,
+        SX = 1e21,
+        SP = 1e24,
+        OC = 1e27,
+        NO = 1e30,
+        DC = 1e33
     }
 
-    return number * (multipliers[suffix] or 1)
+    local multiplier = multipliers[suffix]
+
+    if not multiplier then
+        return nil
+    end
+
+    return number * multiplier
+end
+
+IncomeBox.FocusLost:Connect(function()
+    local parsed = ParseIncome(IncomeBox.Text)
+
+    if parsed then
+        MinimumIncome = parsed
+        CollectStatus.Text = "Collect: Income filter updated\nMinimum: "
+            .. IncomeBox.Text .. "/s"
+    else
+        IncomeBox.Text = "0"
+        MinimumIncome = 0
+        CollectStatus.Text = "Collect: Invalid income\nReset to 0"
+    end
+end)
+
+--========================================================
+-- CREATURE FILTER
+--========================================================
+
+local RarityRank = {}
+
+for i, rarity in ipairs(Rarities) do
+    RarityRank[rarity] = i
 end
 
 local function IsEligibleCreature(creature)
@@ -691,21 +807,23 @@ local function IsEligibleCreature(creature)
     end
 
     local rarity = tostring(creature:GetAttribute("Rarity") or "")
-    local rarityValue = RarityRank[rarity]
-    if not rarityValue then
+
+    if not RarityRank[rarity] then
         return false
     end
 
-    if rarityValue < SelectedRarity then
+    if not SelectedRarities[rarity] then
         return false
     end
 
     local income = tonumber(creature:GetAttribute("Income")) or 0
+
     if income < MinimumIncome then
         return false
     end
 
     local uid = tostring(creature:GetAttribute("Uid") or "")
+
     if uid == "" then
         return false
     end
@@ -727,6 +845,7 @@ end
 
 local function FindBestCreature()
     local root = GetRoot()
+
     if not root then
         return nil
     end
@@ -739,7 +858,7 @@ local function FindBestCreature()
             local uid = tostring(creature:GetAttribute("Uid") or "")
             local last = LastAttempt[uid] or 0
 
-            if os.clock() - last >= 2 then
+            if os.clock() - last >= 3 then
                 local success, position = pcall(function()
                     return creature:GetPivot().Position
                 end)
@@ -759,12 +878,15 @@ local function FindBestCreature()
     return best
 end
 
+--========================================================
+-- PICKUP PROMPT
+--========================================================
+
 local function ActivatePickupPrompt(prompt)
     if not prompt or not prompt.Parent or not prompt.Enabled then
         return false
     end
 
-    -- Executor hỗ trợ fireproximityprompt.
     if typeof(fireproximityprompt) == "function" then
         local success = pcall(function()
             fireproximityprompt(prompt, 1)
@@ -775,7 +897,6 @@ local function ActivatePickupPrompt(prompt)
         end
     end
 
-    -- Fallback thử giữ prompt bằng InputHold.
     local success = pcall(function()
         prompt:InputHoldBegin()
         task.wait(math.max(prompt.HoldDuration, 0.35) + 0.15)
@@ -801,10 +922,8 @@ local function TeleportToCreature(creature)
     end
 
     local target = position + Vector3.new(0, 2, 0)
-    root.CFrame = CFrame.lookAt(
-        target,
-        position
-    )
+
+    root.CFrame = CFrame.lookAt(target, position)
 
     task.wait(0.25)
     return true
@@ -815,7 +934,7 @@ local function ReturnToSavedPosition()
 
     if root and SavedReturnCFrame then
         root.CFrame = SavedReturnCFrame
-        task.wait(0.25)
+        task.wait(0.3)
     end
 end
 
@@ -832,11 +951,6 @@ local function CollectCreature(creature)
         return false
     end
 
-    if not SavedReturnCFrame then
-        CollectStatus.Text = "Collect: Need SAVE RETURN POSITION first"
-        return false
-    end
-
     local uid = tostring(creature:GetAttribute("Uid") or "")
     local root = GetRoot()
 
@@ -844,9 +958,11 @@ local function CollectCreature(creature)
         return false
     end
 
-    local prompt = creature:FindFirstChild("Root")
-        and creature.Root:FindFirstChild("PromptAttachment")
-        and creature.Root.PromptAttachment:FindFirstChild("PickUp")
+    local creatureRoot = creature:FindFirstChild("Root")
+    local attachment = creatureRoot
+        and creatureRoot:FindFirstChild("PromptAttachment")
+
+    local prompt = attachment and attachment:FindFirstChild("PickUp")
 
     if not prompt then
         return false
@@ -855,16 +971,18 @@ local function CollectCreature(creature)
     Collecting = true
     LastAttempt[uid] = os.clock()
 
-    local petName = tostring(creature:GetAttribute("DisplayName")
+    local petName = tostring(
+        creature:GetAttribute("DisplayName")
         or creature:GetAttribute("PetId")
-        or "Creature")
+        or "Creature"
+    )
 
     local rarity = tostring(creature:GetAttribute("Rarity") or "?")
     local income = tonumber(creature:GetAttribute("Income")) or 0
 
     CollectStatus.Text = "Collect: Going to " .. petName
         .. "\nRarity: " .. rarity
-        .. " | Income: " .. string.format("%.2f", income)
+        .. "\nIncome: " .. string.format("%.2f", income) .. "/s"
 
     local teleported = TeleportToCreature(creature)
 
@@ -873,7 +991,6 @@ local function CollectCreature(creature)
 
         ActivatePickupPrompt(prompt)
 
-        -- Chờ server xác nhận pet đã được nhặt.
         local startTime = os.clock()
         local collected = false
 
@@ -899,7 +1016,7 @@ local function CollectCreature(creature)
         if collected then
             CollectStatus.Text = "Collect: Picked up " .. petName
         else
-            CollectStatus.Text = "Collect: Pickup not confirmed - " .. petName
+            CollectStatus.Text = "Collect: Not confirmed - " .. petName
         end
     end
 
@@ -917,21 +1034,26 @@ end
 
 local function AutoCollectLoop()
     while AutoCollectRunning do
-        if not SavedReturnCFrame then
-            CollectStatus.Text = "Collect: Save return position first"
-            task.wait(0.8)
+        local creature = FindBestCreature()
+
+        if creature then
+            CollectCreature(creature)
         else
-            local creature = FindBestCreature()
+            local selected = {}
 
-            if creature then
-                CollectCreature(creature)
-            else
-                CollectStatus.Text = "Collect: Watching creatures..."
-                    .. "\nMin Rarity: " .. Rarities[SelectedRarity]
-                    .. "\nMin Income: " .. tostring(MinimumIncome)
-
-                task.wait(0.25)
+            for _, rarity in ipairs(Rarities) do
+                if SelectedRarities[rarity] then
+                    table.insert(selected, rarity)
+                end
             end
+
+            CollectStatus.Text = "Collect: Watching creatures..."
+                .. "\nRarities: " .. (#selected > 0
+                    and table.concat(selected, ", ")
+                    or "None selected")
+                .. "\nMinimum Income: " .. tostring(MinimumIncome) .. "/s"
+
+            task.wait(0.25)
         end
     end
 
@@ -940,7 +1062,7 @@ local function AutoCollectLoop()
 end
 
 --========================================================
--- FARM LOOP
+-- FARM LOOP - AUTO RESUME AFTER COLLECT
 --========================================================
 
 local function FarmLoop()
@@ -952,8 +1074,7 @@ local function FarmLoop()
         end
 
         if not EquipLaser() then
-            Status.Text = "Status: Waiting for Laser\n"
-                .. "Không tìm thấy Laser"
+            Status.Text = "Status: Waiting for Laser\nKhông tìm thấy Laser"
             task.wait(1)
             continue
         end
@@ -962,8 +1083,7 @@ local function FarmLoop()
 
         if not egg then
             CurrentEgg = nil
-            Status.Text = "Status: Searching Eggs\nZone: "
-                .. SelectedZone
+            Status.Text = "Status: Searching Eggs\nZone: " .. SelectedZone
             task.wait(1)
             continue
         end
@@ -974,36 +1094,52 @@ local function FarmLoop()
         TeleportToEgg(egg)
 
         local nextHit = 0
+        local WasCollecting = false
 
         while Running and IsValidEgg(egg) do
 
-            -- Tạm dừng hit khi Auto Collect đang teleport/nhặt.
+            -- Auto Collect đang đi nhặt pet
             if Collecting then
+                WasCollecting = true
                 task.wait(0.05)
+
             else
-                if not EquipLaser() then
+                -- Vừa nhặt pet xong: quay lại trứng
+                if WasCollecting then
+                    Status.Text = "Status: Returning to Egg\nTarget: " .. egg.Name
+
+                    if IsValidEgg(egg) then
+                        TeleportToEgg(egg)
+                    end
+
+                    WasCollecting = false
+                    nextHit = 0
+                end
+
+                if not IsValidEgg(egg) then
                     break
                 end
 
-                local now = os.clock()
+                if not EquipLaser() then
+                    task.wait(0.2)
+                else
+                    local now = os.clock()
 
-                if now >= nextHit then
-                    HitEgg(egg)
-                    nextHit = now + GetHitCooldown()
+                    if now >= nextHit then
+                        HitEgg(egg)
+                        nextHit = now + GetHitCooldown()
+                    end
+
+                    Status.Text = "Status: Farming\nTarget: " .. egg.Name
+                        .. "\nZone: " .. SelectedZone
+                        .. "\nSwing: " .. string.format(
+                            "%.2f",
+                            GetHitCooldown()
+                        ) .. "s\nAuto Hit: ON"
+
+                    task.wait(0.03)
                 end
-
-                Status.Text = "Status: Farming\nTarget: " .. egg.Name
-                    .. "\nZone: " .. SelectedZone
-                    .. "\nSwing: " .. string.format("%.2f", GetHitCooldown())
-                    .. "s\nAuto Hit: ON"
-
-                task.wait(0.03)
             end
-        end
-
-        -- Nếu vừa nhặt pet xong, quay lại trứng đang farm.
-        if Running and IsValidEgg(egg) then
-            TeleportToEgg(egg)
         end
 
         CurrentEgg = nil
@@ -1035,56 +1171,10 @@ FarmButton.MouseButton1Click:Connect(function()
     end
 end)
 
-SavePositionButton.MouseButton1Click:Connect(function()
-    local root = GetRoot()
-
-    if not root then
-        CollectStatus.Text = "Save Position: Character not found"
-        return
-    end
-
-    SavedReturnCFrame = root.CFrame
-
-    SavePositionButton.Text = "POSITION SAVED!"
-    SavePositionButton.BackgroundColor3 = Color3.fromRGB(35, 130, 80)
-
-    CollectStatus.Text = "Collect: Return position saved\n"
-        .. tostring(root.Position)
-end)
-
-RarityButton.MouseButton1Click:Connect(function()
-    SelectedRarity = SelectedRarity + 1
-
-    if SelectedRarity > #Rarities then
-        SelectedRarity = 1
-    end
-
-    RarityButton.Text = "MIN RARITY: " .. Rarities[SelectedRarity]
-end)
-
-IncomeBox.FocusLost:Connect(function()
-    local parsed = ParseIncome(IncomeBox.Text)
-
-    if parsed then
-        MinimumIncome = parsed
-        CollectStatus.Text = "Income filter set: " .. IncomeBox.Text
-    else
-        IncomeBox.Text = "0"
-        MinimumIncome = 0
-        CollectStatus.Text = "Income filter reset to 0"
-    end
-end)
-
 CollectButton.MouseButton1Click:Connect(function()
     AutoCollectRunning = not AutoCollectRunning
 
     if AutoCollectRunning then
-        if not SavedReturnCFrame then
-            AutoCollectRunning = false
-            CollectStatus.Text = "Collect: Press SAVE RETURN POSITION first"
-            return
-        end
-
         CollectButton.Text = "AUTO COLLECT: ON"
         CollectButton.BackgroundColor3 = Color3.fromRGB(35, 130, 80)
 
@@ -1109,7 +1199,7 @@ Minimize.MouseButton1Click:Connect(function()
 
     Main.Size = Minimized
         and UDim2.new(0, 570, 0, 45)
-        or UDim2.new(0, 570, 0, 390)
+        or UDim2.new(0, 570, 0, 500)
 
     Minimize.Text = Minimized and "+" or "—"
 end)
@@ -1118,6 +1208,7 @@ Close.MouseButton1Click:Connect(function()
     Running = false
     AutoCollectRunning = false
     Collecting = false
+
     Gui:Destroy()
 end)
 
@@ -1159,12 +1250,18 @@ end)
 UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
+
         Dragging = false
     end
 end)
+
+--========================================================
+-- START
+--========================================================
 
 SwitchPage("Home")
 
 print("ALEXANDRIA BEAM AND STEAL AN EGG READY")
 print("SWING COOLDOWN:", SwingCooldown)
 print("AUTO COLLECT READY")
+print("RETURN POSITION:", SavedReturnCFrame.Position)
