@@ -203,7 +203,7 @@ local Rarities = {
     "Common","Uncommon","Rare","Epic",
     "Legendary","Mythic","Divine","Inferno",
     "Secret","Celestial","Galactic","Phantom",
-    "Titan","Omega"
+    "Titan","Omega","Limited","Tidal"
 }
 
 local ZonePositions = {
