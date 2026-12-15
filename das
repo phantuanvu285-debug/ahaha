@@ -195,7 +195,7 @@ end
 -- CONFIG
 --==================================================
 
-local ReturnPosition = Vector3.new(665.477, 3.835, -91.295)
+local ReturnPosition = Vector3.new(368.844, 3.338, -88.659)
 local Cooldown = 0.2
 local CollectCooldown = 2
 
@@ -1161,33 +1161,60 @@ local function getPlaytimeElapsed()
     return math.max(0, now - started)
 end
 
-local function activatePlaytimeButton(button)
+local function activatePlaytimeButton(button, verifyFn)
     if not button or not button:IsA("GuiButton") then
         return false
     end
 
-    local fired = false
+    local function verified()
+        if type(verifyFn) ~= "function" then
+            return false
+        end
+        local ok, result = pcall(verifyFn)
+        return ok and result == true
+    end
 
-    -- Fire the same GUI input events used by normal player clicks.
+    -- Thu su kien click chuot truoc, sau do kiem tra hanh dong co xay ra khong.
     if type(firesignal) == "function" then
-        pcall(function()
-            firesignal(button.Activated)
-            fired = true
-        end)
-        pcall(function()
+        local ok = pcall(function()
             firesignal(button.MouseButton1Click)
-            fired = true
         end)
+        if ok then
+            for _ = 1, 10 do
+                task.wait(0.1)
+                if verified() then
+                    return true
+                end
+            end
+        end
+
+        -- Chi thu Activated neu MouseButton1Click chua tao ra ket qua mong doi.
+        ok = pcall(function()
+            firesignal(button.Activated)
+        end)
+        if ok then
+            for _ = 1, 10 do
+                task.wait(0.1)
+                if verified() then
+                    return true
+                end
+            end
+        end
     end
 
-    if not fired then
-        pcall(function()
-            button:Activate()
-            fired = true
-        end)
+    -- Fallback cuoi cung.
+    pcall(function()
+        button:Activate()
+    end)
+
+    for _ = 1, 10 do
+        task.wait(0.1)
+        if verified() then
+            return true
+        end
     end
 
-    return fired
+    return false
 end
 
 local function getPlaytimeGui()
@@ -1215,22 +1242,32 @@ local function openPlaytimeRewards()
         return nil, nil
     end
 
-    -- Always open the reward panel automatically before attempting a claim.
     if not panel.Visible then
-        activatePlaytimeButton(openButton)
-        for _ = 1, 20 do
-            task.wait(0.1)
-            if panel.Visible then
-                break
-            end
+        print("[AUTO CLAIM] Dang bam mo tab Playtime...")
+        local opened = activatePlaytimeButton(openButton, function()
+            return panel.Visible
+        end)
+
+        if not opened and not panel.Visible then
+            warn("[AUTO CLAIM] Da thu bam nut mo nhung tab van chua hien")
+            return root, panel
         end
     end
 
+    -- Doi UI render xong truoc khi tim nut Claim.
+    for _ = 1, 20 do
+        if panel.Visible then
+            break
+        end
+        task.wait(0.1)
+    end
+
     if not panel.Visible then
-        warn("[AUTO CLAIM] Da bam mo Playtime nhung panel chua hien")
+        warn("[AUTO CLAIM] Tab Playtime chua mo duoc")
         return root, panel
     end
 
+    print("[AUTO CLAIM] Tab Playtime da mo")
     return root, panel
 end
 
@@ -1240,41 +1277,63 @@ local function tryPlaytimeGuiClaim(index)
         return false
     end
 
-    -- Wait for the reward list to finish rendering after the panel opens.
     local claimButton
-    for _ = 1, 20 do
+    for _ = 1, 40 do
         local body = panel:FindFirstChild("Body")
         local frame = body and body:FindFirstChild("Frame")
         local gift = frame and frame:FindFirstChild("Gift" .. index)
         claimButton = gift and gift:FindFirstChild("Claim")
+
         if claimButton and claimButton.Visible and claimButton.Active then
             break
         end
-        task.wait(0.1)
+        task.wait(0.25)
     end
 
-    if claimButton and claimButton.Visible and claimButton.Active then
-        activatePlaytimeButton(claimButton)
-        task.wait(0.5)
-    else
-        warn("[AUTO CLAIM] Nut Claim chua san sang cho moc:", index)
+    if not claimButton or not claimButton.Visible or not claimButton.Active then
+        warn("[AUTO CLAIM] Gift" .. index .. " chua co nut Claim hien/Active - chua du thoi gian hoac chua san sang")
+        return false
     end
 
-    local latestInfo = getPlaytimeInfo()
-    local success = isPlaytimeClaimed(latestInfo, index)
+    print("[AUTO CLAIM] Dang bam Gift" .. index .. ".Claim...")
+    local clicked = activatePlaytimeButton(claimButton, function()
+        local latestInfo = getPlaytimeInfo()
+        return isPlaytimeClaimed(latestInfo, index)
+    end)
 
-    -- Keep the rewards panel open between milestones so the script does not
-    -- need another manual open/tab click. Close only after this check.
-    if panel.Visible then
-task.wait(5)
-        local header = panel:FindFirstChild("Header")
-        local closeButton = header and header:FindFirstChild("Close")
-        if closeButton then
-            activatePlaytimeButton(closeButton)
+    -- Kiem tra lai server, khong dua vao viec firesignal tra ve khong loi.
+    for _ = 1, 20 do
+        task.wait(0.25)
+        local latestInfo = getPlaytimeInfo()
+        if isPlaytimeClaimed(latestInfo, index) then
+            print("[AUTO CLAIM] SERVER XAC NHAN DA NHAN MOC:", index)
+            if panel.Visible then
+                task.wait(5)
+                local header = panel:FindFirstChild("Header")
+                local closeButton = header and header:FindFirstChild("Close")
+                if closeButton then
+                    activatePlaytimeButton(closeButton, function()
+                        return not panel.Visible
+                    end)
+                end
+            end
+            return true
         end
     end
 
-    return success
+    local latestInfo = getPlaytimeInfo()
+    if isPlaytimeClaimed(latestInfo, index) then
+        return true
+    end
+
+    if not clicked then
+        warn("[AUTO CLAIM] Khong kich hoat duoc nut Claim moc:", index)
+    else
+        warn("[AUTO CLAIM] Da thu bam Claim nhung server chua xac nhan moc:", index)
+    end
+
+    -- Khong tu dong dong bang khi claim that bai de nguoi dung co the kiem tra.
+    return false
 end
 
 local function claimPlaytimeReward(index)
