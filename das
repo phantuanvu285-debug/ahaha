@@ -190,7 +190,7 @@ end
 --==================================================
 
 local ReturnPosition = Vector3.new(368.844, 3.338, -88.659)
-local Cooldown = 0.55
+local Cooldown = 0.2
 local CollectCooldown = 2
 
 local Zones = {
