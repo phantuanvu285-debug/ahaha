@@ -14,6 +14,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CoreGui = game:GetService("CoreGui")
 local UIS = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
 
 --==================================================
 -- AUTO EXECUTE ON SERVER HOP (DELTA)
@@ -56,15 +57,15 @@ if not playerGui then
 return nil
 end
 
-local hud = playerGui:FindFirstChild("StompHUD")  
-if not hud then  
-    return nil  
-end  
+local hud = playerGui:FindFirstChild("StompHUD")
+if not hud then
+return nil
+end
 
-local button = hud:FindFirstChild("AutoStomp")  
-if button and button:IsA("GuiButton") then  
-    return button  
-end  
+local button = hud:FindFirstChild("AutoStomp")
+if button and button:IsA("GuiButton") then
+return button
+end
 
 return nil
 
@@ -76,28 +77,28 @@ if not button then
 return nil
 end
 
-local frame = nil  
+local frame = nil
 
-for _, child in ipairs(button:GetChildren()) do  
-    if child:IsA("Frame") and child.Name == "Frame" then  
-        frame = child  
-        break  
-    end  
-end  
+for _, child in ipairs(button:GetChildren()) do
+if child:IsA("Frame") and child.Name == "Frame" then
+frame = child
+break
+end
+end
 
-if not frame then  
-    return nil  
-end  
+if not frame then
+return nil
+end
 
-local color = frame.BackgroundColor3  
+local color = frame.BackgroundColor3
 
-if color.G > color.R then  
-    return true  
-end  
+if color.G > color.R then
+return true
+end
 
-if color.R > color.G then  
-    return false  
-end  
+if color.R > color.G then
+return false
+end
 
 return nil
 
@@ -110,49 +111,49 @@ if GameAutoStompBusy then
 return false
 end
 
-local button = getGameAutoStompButton()  
+local button = getGameAutoStompButton()
 
-if not button then  
-    warn("[GAME AUTO STOMP] Khong tim thay StompHUD.AutoStomp")  
-    return false  
-end  
+if not button then
+warn("[GAME AUTO STOMP] Khong tim thay StompHUD.AutoStomp")
+return false
+end
 
-local state = getGameAutoStompState()  
+local state = getGameAutoStompState()
 
-if state == enabled then  
-    return true  
-end  
+if state == enabled then
+return true
+end
 
-GameAutoStompBusy = true  
+GameAutoStompBusy = true
 
-local ok, err = pcall(function()  
-    firesignal(button.Activated)  
-end)  
+local ok, err = pcall(function()
+firesignal(button.Activated)
+end)
 
-if not ok then  
-    warn("[GAME AUTO STOMP] firesignal ERROR:", err)  
-    GameAutoStompBusy = false  
-    return false  
-end  
+if not ok then
+warn("[GAME AUTO STOMP] firesignal ERROR:", err)
+GameAutoStompBusy = false
+return false
+end
 
-task.wait(0.25)  
+task.wait(0.25)
 
-local newState = getGameAutoStompState()  
+local newState = getGameAutoStompState()
 
-GameAutoStompBusy = false  
+GameAutoStompBusy = false
 
-if newState == enabled then  
-    print(  
-        "[GAME AUTO STOMP]",  
-        enabled and "ON" or "OFF"  
-    )  
-    return true  
-end  
+if newState == enabled then
+print(
+"[GAME AUTO STOMP]",
+enabled and "ON" or "OFF"
+)
+return true
+end
 
-warn(  
-    "[GAME AUTO STOMP] Khong xac nhan duoc trang thai:",  
-    enabled and "ON" or "OFF"  
-)  
+warn(
+"[GAME AUTO STOMP] Khong xac nhan duoc trang thai:",
+enabled and "ON" or "OFF"
+)
 
 return false
 
@@ -171,21 +172,21 @@ if EquipBusy or not EquipPending then
 return false
 end
 
-EquipBusy = true  
-EquipPending = false  
+EquipBusy = true
+EquipPending = false
 
-local ok, err = pcall(function()  
-    AskRemote:InvokeServer("EquipBest", 0)  
-end)  
+local ok, err = pcall(function()
+AskRemote:InvokeServer("EquipBest", 0)
+end)
 
-if not ok then  
-    warn("[AUTO EQUIP BEST] ERROR:", err)  
-    EquipPending = true  
-else  
-    print("[AUTO EQUIP BEST] Equip Best SUCCESS")  
-end  
+if not ok then
+warn("[AUTO EQUIP BEST] ERROR:", err)
+EquipPending = true
+else
+print("[AUTO EQUIP BEST] Equip Best SUCCESS")
+end
 
-EquipBusy = false  
+EquipBusy = false
 return ok
 
 end
@@ -194,7 +195,7 @@ end
 -- CONFIG
 --==================================================
 
-local ReturnPosition = Vector3.new(368.844, 3.338, -88.659)
+local ReturnPosition = Vector3.new(665.477, 3.835, -91.295)
 local Cooldown = 0.2
 local CollectCooldown = 2
 
@@ -258,6 +259,8 @@ local SelectedEggs = {
 
 local FarmEnabled = false
 local CollectEnabled = false
+local AutoClaimEnabled = false
+local PlaytimeRejoinTriggered = false
 local AutoFarmKeepAlive = false
 local Running = true
 local CollectBusy = false
@@ -285,37 +288,39 @@ warn("[CONFIG] SAVE FAILED: Executor khong ho tro writefile")
 return false
 end
 
-local data = {  
-    SelectedZones = SelectedZones,  
-    SelectedRarities = SelectedRarities,  
-    SelectedEggs = SelectedEggs,  
-    MinIncome = MinIncome,  
-    FarmEnabled = FarmEnabled,  
-    CollectEnabled = CollectEnabled,  
-    AutoSaveEnabled = AutoSaveEnabled,  
-    AutoLoadEnabled = AutoLoadEnabled  
-}  
+local data = {
+SelectedZones = SelectedZones,
+SelectedRarities = SelectedRarities,
+SelectedEggs = SelectedEggs,
+MinIncome = MinIncome,
+FarmEnabled = FarmEnabled,
+CollectEnabled = CollectEnabled,
+AutoSaveEnabled = AutoSaveEnabled,
+AutoLoadEnabled = AutoLoadEnabled,
+AutoClaimEnabled = AutoClaimEnabled
+}
 
-local ok, err = pcall(function()  
-    local json = HttpService:JSONEncode(data)  
-    writefile(ConfigFile, json)  
+local ok, err = pcall(function()
+local json = HttpService:JSONEncode(data)
+writefile(ConfigFile, json)
 
-    if type(readfile) == "function" then  
-        local saved = readfile(ConfigFile)  
-        local decoded = HttpService:JSONDecode(saved)  
+if type(readfile) == "function" then    
+    local saved = readfile(ConfigFile)    
+    local decoded = HttpService:JSONDecode(saved)    
 
-        if type(decoded) ~= "table" then  
-            error("File JSON khong doc lai duoc")  
-        end  
-    end  
-end)  
+    if type(decoded) ~= "table" then    
+        error("File JSON khong doc lai duoc")    
+    end    
+end
 
-if not ok then  
-    warn("[CONFIG] SAVE ERROR:", err)  
-    return false  
-end  
+end)
 
-print("[CONFIG] SAVE SUCCESS:", ConfigFile)  
+if not ok then
+warn("[CONFIG] SAVE ERROR:", err)
+return false
+end
+
+print("[CONFIG] SAVE SUCCESS:", ConfigFile)
 return true
 
 end
@@ -325,82 +330,86 @@ if not force and not AutoLoadEnabled then
 return false
 end
 
-if type(isfile) ~= "function"  
-or type(readfile) ~= "function" then  
-    warn("[CONFIG] LOAD FAILED: Executor can isfile va readfile")  
-    return false  
-end  
+if type(isfile) ~= "function"
+or type(readfile) ~= "function" then
+warn("[CONFIG] LOAD FAILED: Executor can isfile va readfile")
+return false
+end
 
-local existsOK, exists = pcall(function()  
-    return isfile(ConfigFile)  
-end)  
+local existsOK, exists = pcall(function()
+return isfile(ConfigFile)
+end)
 
-if not existsOK or not exists then  
-    print("[CONFIG] Chua co file config")  
-    return false  
-end  
+if not existsOK or not exists then
+print("[CONFIG] Chua co file config")
+return false
+end
 
-local ok, data = pcall(function()  
-    return HttpService:JSONDecode(readfile(ConfigFile))  
-end)  
+local ok, data = pcall(function()
+return HttpService:JSONDecode(readfile(ConfigFile))
+end)
 
-if not ok or type(data) ~= "table" then  
-    warn("[CONFIG] File config khong hop le")  
-    return false  
-end  
+if not ok or type(data) ~= "table" then
+warn("[CONFIG] File config khong hop le")
+return false
+end
 
-if type(data.AutoSaveEnabled) == "boolean" then  
-    AutoSaveEnabled = data.AutoSaveEnabled  
-end  
+if type(data.AutoSaveEnabled) == "boolean" then
+AutoSaveEnabled = data.AutoSaveEnabled
+end
 
-if type(data.AutoLoadEnabled) == "boolean" then  
-    AutoLoadEnabled = data.AutoLoadEnabled  
-end  
+if type(data.AutoLoadEnabled) == "boolean" then
+AutoLoadEnabled = data.AutoLoadEnabled
+end
 
-if startup and not AutoLoadEnabled then  
-    print("[CONFIG] Auto Load dang OFF - bo qua nap config")  
-    return true  
-end  
+if type(data.AutoClaimEnabled) == "boolean" then
+AutoClaimEnabled = data.AutoClaimEnabled
+end
 
-if type(data.SelectedZones) == "table" then  
-    for _, zone in ipairs(Zones) do  
-        if type(data.SelectedZones[zone]) == "boolean" then  
-            SelectedZones[zone] = data.SelectedZones[zone]  
-        end  
-    end  
-end  
+if startup and not AutoLoadEnabled then
+print("[CONFIG] Auto Load dang OFF - bo qua nap config")
+return true
+end
 
-if type(data.SelectedRarities) == "table" then  
-    for _, rarity in ipairs(Rarities) do  
-        if type(data.SelectedRarities[rarity]) == "boolean" then  
-            SelectedRarities[rarity] = data.SelectedRarities[rarity]  
-        end  
-    end  
-end  
+if type(data.SelectedZones) == "table" then
+for _, zone in ipairs(Zones) do
+if type(data.SelectedZones[zone]) == "boolean" then
+SelectedZones[zone] = data.SelectedZones[zone]
+end
+end
+end
 
--- LOAD EGG FILTER  
-if type(data.SelectedEggs) == "table" then  
-    for _, eggName in ipairs(EggFilters) do  
-        if type(data.SelectedEggs[eggName]) == "boolean" then  
-            SelectedEggs[eggName] = data.SelectedEggs[eggName]  
-        end  
-    end  
-end  
+if type(data.SelectedRarities) == "table" then
+for _, rarity in ipairs(Rarities) do
+if type(data.SelectedRarities[rarity]) == "boolean" then
+SelectedRarities[rarity] = data.SelectedRarities[rarity]
+end
+end
+end
 
-if type(data.MinIncome) == "number" and data.MinIncome >= 0 then  
-    MinIncome = data.MinIncome  
-end  
+-- LOAD EGG FILTER
+if type(data.SelectedEggs) == "table" then
+for _, eggName in ipairs(EggFilters) do
+if type(data.SelectedEggs[eggName]) == "boolean" then
+SelectedEggs[eggName] = data.SelectedEggs[eggName]
+end
+end
+end
 
-if type(data.FarmEnabled) == "boolean" then  
-    FarmEnabled = data.FarmEnabled  
-end  
+if type(data.MinIncome) == "number" and data.MinIncome >= 0 then
+MinIncome = data.MinIncome
+end
 
-if type(data.CollectEnabled) == "boolean" then  
-    CollectEnabled = data.CollectEnabled  
-end  
+if type(data.FarmEnabled) == "boolean" then
+FarmEnabled = data.FarmEnabled
+end
 
-print("[CONFIG] LOAD SUCCESS:", ConfigFile)  
-print("[CONFIG] Farm:", FarmEnabled, "| Collect:", CollectEnabled)  
+if type(data.CollectEnabled) == "boolean" then
+CollectEnabled = data.CollectEnabled
+end
+
+print("[CONFIG] LOAD SUCCESS:", ConfigFile)
+print("[CONFIG] Farm:", FarmEnabled, "| Collect:", CollectEnabled)
 
 return true
 
@@ -411,14 +420,15 @@ if not AutoSaveEnabled or ConfigSaveQueued then
 return
 end
 
-ConfigSaveQueued = true  
+ConfigSaveQueued = true
 
-task.delay(0.5, function()  
-    ConfigSaveQueued = false  
+task.delay(0.5, function()
+ConfigSaveQueued = false
 
-    if Running and AutoSaveEnabled then  
-        saveConfig()  
-    end  
+if Running and AutoSaveEnabled then    
+    saveConfig()    
+end
+
 end)
 
 end
@@ -434,32 +444,32 @@ if type(value) == "number" then
 return value
 end
 
-if type(value) ~= "string" then  
-    return nil  
-end  
+if type(value) ~= "string" then
+return nil
+end
 
-local s = value:lower()  
-s = s:gsub("%s+", "")  
-s = s:gsub("/s", "")  
-s = s:gsub(",", "")  
+local s = value:lower()
+s = s:gsub("%s+", "")
+s = s:gsub("/s", "")
+s = s:gsub(",", "")
 
-local number = tonumber(s:match("[%d%.]+"))  
-if not number then  
-    return nil  
-end  
+local number = tonumber(s:match("[%d%.]+"))
+if not number then
+return nil
+end
 
-local suffix = s:match("[kmbt]")  
-local multiplier = 1  
+local suffix = s:match("[kmbt]")
+local multiplier = 1
 
-if suffix == "k" then  
-    multiplier = 1e3  
-elseif suffix == "m" then  
-    multiplier = 1e6  
-elseif suffix == "b" then  
-    multiplier = 1e9  
-elseif suffix == "t" then  
-    multiplier = 1e12  
-end  
+if suffix == "k" then
+multiplier = 1e3
+elseif suffix == "m" then
+multiplier = 1e6
+elseif suffix == "b" then
+multiplier = 1e9
+elseif suffix == "t" then
+multiplier = 1e12
+end
 
 return number * multiplier
 
@@ -482,9 +492,9 @@ if not Player.Parent then
 break
 end
 
-pcall(function()  
-        Player.GameplayPaused = false  
-    end)  
+pcall(function()
+Player.GameplayPaused = false
+end)
 end
 
 end)
@@ -542,7 +552,7 @@ b.TextSize = 12
 b.AutoButtonColor = true
 b.Parent = parent
 
-Instance.new("UICorner",b).CornerRadius = UDim.new(0,7)  
+Instance.new("UICorner",b).CornerRadius = UDim.new(0,7)
 return b
 
 end
@@ -596,64 +606,64 @@ panel.BackgroundColor3 = Color3.fromRGB(30,33,44)
 panel.BorderSizePixel = 0
 panel.Parent = main
 
-Instance.new("UICorner",panel).CornerRadius = UDim.new(0,9)  
+Instance.new("UICorner",panel).CornerRadius = UDim.new(0,9)
 
-local stroke = Instance.new("UIStroke")  
-stroke.Color = accent  
-stroke.Thickness = 1  
-stroke.Transparency = 0.35  
-stroke.Parent = panel  
+local stroke = Instance.new("UIStroke")
+stroke.Color = accent
+stroke.Thickness = 1
+stroke.Transparency = 0.35
+stroke.Parent = panel
 
-local heading = Instance.new("TextLabel")  
-heading.Size = UDim2.new(1,-16,0,34)  
-heading.Position = UDim2.new(0,8,0,3)  
-heading.BackgroundTransparency = 1  
-heading.Text = name  
-heading.TextColor3 = accent  
-heading.Font = Enum.Font.GothamBold  
-heading.TextSize = 14  
-heading.TextXAlignment = Enum.TextXAlignment.Left  
-heading.Parent = panel  
+local heading = Instance.new("TextLabel")
+heading.Size = UDim2.new(1,-16,0,34)
+heading.Position = UDim2.new(0,8,0,3)
+heading.BackgroundTransparency = 1
+heading.Text = name
+heading.TextColor3 = accent
+heading.Font = Enum.Font.GothamBold
+heading.TextSize = 14
+heading.TextXAlignment = Enum.TextXAlignment.Left
+heading.Parent = panel
 
-local scroll = Instance.new("ScrollingFrame")  
-scroll.Name = "List"  
-scroll.Size = UDim2.new(1,-16,0,220)  
-scroll.Position = UDim2.new(0,8,0,40)  
-scroll.BackgroundColor3 = Color3.fromRGB(23,26,35)  
-scroll.BorderSizePixel = 0  
-scroll.ScrollBarThickness = 4  
-scroll.ScrollBarImageColor3 = accent  
-scroll.CanvasSize = UDim2.new(0,0,0,0)  
-scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y  
-scroll.Parent = panel  
+local scroll = Instance.new("ScrollingFrame")
+scroll.Name = "List"
+scroll.Size = UDim2.new(1,-16,0,220)
+scroll.Position = UDim2.new(0,8,0,40)
+scroll.BackgroundColor3 = Color3.fromRGB(23,26,35)
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 4
+scroll.ScrollBarImageColor3 = accent
+scroll.CanvasSize = UDim2.new(0,0,0,0)
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scroll.Parent = panel
 
-Instance.new("UICorner",scroll).CornerRadius = UDim.new(0,7)  
+Instance.new("UICorner",scroll).CornerRadius = UDim.new(0,7)
 
-local padding = Instance.new("UIPadding")  
-padding.PaddingTop = UDim.new(0,5)  
-padding.PaddingBottom = UDim.new(0,5)  
-padding.PaddingLeft = UDim.new(0,5)  
-padding.PaddingRight = UDim.new(0,5)  
-padding.Parent = scroll  
+local padding = Instance.new("UIPadding")
+padding.PaddingTop = UDim.new(0,5)
+padding.PaddingBottom = UDim.new(0,5)
+padding.PaddingLeft = UDim.new(0,5)
+padding.PaddingRight = UDim.new(0,5)
+padding.Parent = scroll
 
-local layout = Instance.new("UIListLayout")  
-layout.Padding = UDim.new(0,4)  
-layout.SortOrder = Enum.SortOrder.LayoutOrder  
-layout.Parent = scroll  
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0,4)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = scroll
 
-local all = makeButton(  
-    panel,"CHỌN TẤT CẢ",  
-    UDim2.new(0.48,0,0,29),  
-    UDim2.new(0,8,0,269),  
-    Color3.fromRGB(45,100,145)  
-)  
+local all = makeButton(
+panel,"CHỌN TẤT CẢ",
+UDim2.new(0.48,0,0,29),
+UDim2.new(0,8,0,269),
+Color3.fromRGB(45,100,145)
+)
 
-local clear = makeButton(  
-    panel,"BỎ CHỌN",  
-    UDim2.new(0.48,0,0,29),  
-    UDim2.new(0.52,0,0,269),  
-    Color3.fromRGB(105,60,65)  
-)  
+local clear = makeButton(
+panel,"BỎ CHỌN",
+UDim2.new(0.48,0,0,29),
+UDim2.new(0.52,0,0,269),
+Color3.fromRGB(105,60,65)
+)
 
 return panel, scroll, all, clear
 
@@ -709,12 +719,12 @@ rarityScroll.Size = UDim2.new(1,-16,0,169)
 incomeBox.FocusLost:Connect(function()
 local parsed = parseIncome(incomeBox.Text)
 
-if parsed and parsed >= 0 then  
-    MinIncome = parsed  
-else  
-    MinIncome = 0  
-    incomeBox.Text = "0"  
-end  
+if parsed and parsed >= 0 then
+MinIncome = parsed
+else
+MinIncome = 0
+incomeBox.Text = "0"
+end
 
 scheduleSave()
 
@@ -727,37 +737,38 @@ end)
 local function createItems(scroll, list, selected, accent)
 local buttons = {}
 
-for index,name in ipairs(list) do  
-    local b = Instance.new("TextButton")  
-    b.Name = name  
-    b.Size = UDim2.new(1,-2,0,29)  
-    b.BackgroundColor3 = Color3.fromRGB(48,52,65)  
-    b.BorderSizePixel = 0  
-    b.TextColor3 = Color3.new(1,1,1)  
-    b.Font = Enum.Font.Gotham  
-    b.TextSize = 12  
-    b.LayoutOrder = index  
-    b.Parent = scroll  
+for index,name in ipairs(list) do
+local b = Instance.new("TextButton")
+b.Name = name
+b.Size = UDim2.new(1,-2,0,29)
+b.BackgroundColor3 = Color3.fromRGB(48,52,65)
+b.BorderSizePixel = 0
+b.TextColor3 = Color3.new(1,1,1)
+b.Font = Enum.Font.Gotham
+b.TextSize = 12
+b.LayoutOrder = index
+b.Parent = scroll
 
-    Instance.new("UICorner",b).CornerRadius = UDim.new(0,5)  
-    buttons[name] = b  
+Instance.new("UICorner",b).CornerRadius = UDim.new(0,5)    
+buttons[name] = b    
 
-    local function refresh()  
-        local active = selected[name] == true  
-        b.Text = (active and "✓  " or "□  ")..name  
-        b.BackgroundColor3 = active  
-            and Color3.fromRGB(35,95,70)  
-            or Color3.fromRGB(48,52,65)  
-    end  
+local function refresh()    
+    local active = selected[name] == true    
+    b.Text = (active and "✓  " or "□  ")..name    
+    b.BackgroundColor3 = active    
+        and Color3.fromRGB(35,95,70)    
+        or Color3.fromRGB(48,52,65)    
+end    
 
-    b.MouseButton1Click:Connect(function()  
-        selected[name] = not selected[name]  
-        refresh()  
-        scheduleSave()  
-    end)  
+b.MouseButton1Click:Connect(function()    
+    selected[name] = not selected[name]    
+    refresh()    
+    scheduleSave()    
+end)    
 
-    refresh()  
-end  
+refresh()
+
+end
 
 return buttons
 
@@ -797,10 +808,10 @@ local function refreshEggFilterButtons()
 for name,b in pairs(eggFilterButtons) do
 local active = SelectedEggs[name] == true
 
-b.Text = (active and "✓  " or "□  ")..name  
-    b.BackgroundColor3 = active  
-        and Color3.fromRGB(105,75,30)  
-        or Color3.fromRGB(48,52,65)  
+b.Text = (active and "✓  " or "□  ")..name
+b.BackgroundColor3 = active
+and Color3.fromRGB(105,75,30)
+or Color3.fromRGB(48,52,65)
 end
 
 end
@@ -817,14 +828,14 @@ b.TextSize = 11
 b.LayoutOrder = 100 + index
 b.Parent = zoneScroll
 
-Instance.new("UICorner",b).CornerRadius = UDim.new(0,5)  
+Instance.new("UICorner",b).CornerRadius = UDim.new(0,5)
 
-eggFilterButtons[name] = b  
+eggFilterButtons[name] = b
 
-b.MouseButton1Click:Connect(function()  
-    SelectedEggs[name] = not SelectedEggs[name]  
-    refreshEggFilterButtons()  
-    scheduleSave()  
+b.MouseButton1Click:Connect(function()
+SelectedEggs[name] = not SelectedEggs[name]
+refreshEggFilterButtons()
+scheduleSave()
 end)
 
 end
@@ -897,13 +908,13 @@ farmBtn.BackgroundColor3 = FarmEnabled
 and Color3.fromRGB(25,145,85)
 or Color3.fromRGB(65,65,75)
 
-collectBtn.Text = CollectEnabled  
-    and "AUTO COLLECT: ON"  
-    or "AUTO COLLECT: OFF"  
+collectBtn.Text = CollectEnabled
+and "AUTO COLLECT: ON"
+or "AUTO COLLECT: OFF"
 
-collectBtn.BackgroundColor3 = CollectEnabled  
-    and Color3.fromRGB(25,115,160)  
-    or Color3.fromRGB(65,65,75)
+collectBtn.BackgroundColor3 = CollectEnabled
+and Color3.fromRGB(25,115,160)
+or Color3.fromRGB(65,65,75)
 
 end
 
@@ -921,28 +932,29 @@ farmBtn.MouseButton1Click:Connect(function()
 if not FarmEnabled and selectedZoneCount() == 0 then
 farmBtn.Text = "HÃY CHỌN ZONE!"
 
-task.delay(1.2,function()  
-        if farmBtn and farmBtn.Parent then  
-            updateToggleButtons()  
-        end  
-    end)  
+task.delay(1.2,function()
+if farmBtn and farmBtn.Parent then
+updateToggleButtons()
+end
+end)
 
-    return  
-end  
+return
 
-FarmEnabled = not FarmEnabled  
-AutoFarmKeepAlive = FarmEnabled  
-currentTarget = nil  
+end
 
-if FarmEnabled then  
-    currentZoneIndex = 0  
-end  
+FarmEnabled = not FarmEnabled
+AutoFarmKeepAlive = FarmEnabled
+currentTarget = nil
 
-task.spawn(function()  
-    setGameAutoStomp(FarmEnabled)  
-end)  
+if FarmEnabled then
+currentZoneIndex = 0
+end
 
-updateToggleButtons()  
+task.spawn(function()
+setGameAutoStomp(FarmEnabled)
+end)
+
+updateToggleButtons()
 scheduleSave()
 
 end)
@@ -963,17 +975,18 @@ task.spawn(function()
 while Running and gui.Parent do
 task.wait(0.5)
 
-if AutoFarmKeepAlive and not FarmEnabled then  
-        FarmEnabled = true  
-        currentTarget = nil  
+if AutoFarmKeepAlive and not FarmEnabled then
+FarmEnabled = true
+currentTarget = nil
 
-        task.spawn(function()  
-            setGameAutoStomp(true)  
-        end)  
+task.spawn(function()    
+        setGameAutoStomp(true)    
+    end)    
 
-        updateToggleButtons()  
-        print("[AUTO FARM] Da tu dong bat lai")  
-    end  
+    updateToggleButtons()    
+    print("[AUTO FARM] Da tu dong bat lai")    
+end
+
 end
 
 end)
@@ -984,7 +997,7 @@ end)
 
 local settingsPanel = Instance.new("Frame")
 settingsPanel.Name = "SettingsPanel"
-settingsPanel.Size = UDim2.new(0,530,0,320)
+settingsPanel.Size = UDim2.new(0,530,0,360)
 settingsPanel.Position = UDim2.new(0,10,0,48)
 settingsPanel.BackgroundColor3 = Color3.fromRGB(30,33,44)
 settingsPanel.BorderSizePixel = 0
@@ -1035,17 +1048,24 @@ UDim2.new(0,276,0,92),
 Color3.fromRGB(35,105,155)
 )
 
+local autoClaimBtn = makeButton(
+settingsPanel,"AUTO CLAIM PLAYTIME: OFF",
+UDim2.new(0,502,0,38),
+UDim2.new(0,14,0,202),
+Color3.fromRGB(75,75,85)
+)
+
 local saveNowBtn = makeButton(
 settingsPanel,"SAVE NOW",
 UDim2.new(0,240,0,42),
-UDim2.new(0,14,0,148),
+UDim2.new(0,14,0,150),
 Color3.fromRGB(45,115,85)
 )
 
 local loadNowBtn = makeButton(
 settingsPanel,"LOAD NOW",
 UDim2.new(0,240,0,42),
-UDim2.new(0,276,0,148),
+UDim2.new(0,276,0,150),
 Color3.fromRGB(55,95,155)
 )
 
@@ -1058,7 +1078,7 @@ Color3.fromRGB(75,80,100)
 
 local configStatus = Instance.new("TextLabel")
 configStatus.Size = UDim2.new(1,-24,0,25)
-configStatus.Position = UDim2.new(0,12,0,205)
+configStatus.Position = UDim2.new(0,12,0,252)
 configStatus.BackgroundTransparency = 1
 configStatus.Text = "Config tu dong luu khi co thay doi."
 configStatus.TextColor3 = Color3.fromRGB(175,190,205)
@@ -1073,10 +1093,15 @@ autoSaveBtn.BackgroundColor3 = AutoSaveEnabled
 and Color3.fromRGB(25,125,85)
 or Color3.fromRGB(75,75,85)
 
-autoLoadBtn.Text = AutoLoadEnabled and "AUTO LOAD: ON" or "AUTO LOAD: OFF"  
-autoLoadBtn.BackgroundColor3 = AutoLoadEnabled  
-    and Color3.fromRGB(35,105,155)  
-    or Color3.fromRGB(75,75,85)
+autoLoadBtn.Text = AutoLoadEnabled and "AUTO LOAD: ON" or "AUTO LOAD: OFF"
+autoLoadBtn.BackgroundColor3 = AutoLoadEnabled
+and Color3.fromRGB(35,105,155)
+or Color3.fromRGB(75,75,85)
+
+autoClaimBtn.Text = AutoClaimEnabled and "AUTO CLAIM PLAYTIME: ON" or "AUTO CLAIM PLAYTIME: OFF"
+autoClaimBtn.BackgroundColor3 = AutoClaimEnabled
+and Color3.fromRGB(25,135,90)
+or Color3.fromRGB(75,75,85)
 
 end
 
@@ -1088,6 +1113,278 @@ incomeBox.Text = tostring(MinIncome)
 updateToggleButtons()
 updateSettingsButtons()
 end
+
+
+--==================================================
+-- AUTO CLAIM PLAYTIME
+-- Hidden Remote claim first; fallback to opening the
+-- Playtime Gifts panel and activating the visible button.
+--==================================================
+
+local PlaytimeThresholds = {120, 300, 600, 900, 1200, 1800}
+
+local function getPlaytimeInfo()
+    local callOK, serverOK, info = pcall(function()
+        return AskRemote:InvokeServer("PlaytimeInfo")
+    end)
+
+    if not callOK or serverOK ~= true or type(info) ~= "table" then
+        return nil
+    end
+
+    return info
+end
+
+local function isPlaytimeClaimed(info, index)
+    if type(info) ~= "table" or type(info.claimed) ~= "table" then
+        return false
+    end
+
+    return info.claimed[index] == true
+        or info.claimed[tostring(index)] == true
+end
+
+local function getPlaytimeElapsed()
+    local started = Player:GetAttribute("PlaytimeStart")
+    if type(started) ~= "number" then
+        return 0
+    end
+
+    local ok, now = pcall(function()
+        return workspace:GetServerTimeNow()
+    end)
+
+    if not ok or type(now) ~= "number" then
+        return 0
+    end
+
+    return math.max(0, now - started)
+end
+
+local function activatePlaytimeButton(button)
+    if not button or not button:IsA("GuiButton") then
+        return false
+    end
+
+    local fired = false
+
+    -- Fire the same GUI input events used by normal player clicks.
+    if type(firesignal) == "function" then
+        pcall(function()
+            firesignal(button.Activated)
+            fired = true
+        end)
+        pcall(function()
+            firesignal(button.MouseButton1Click)
+            fired = true
+        end)
+    end
+
+    if not fired then
+        pcall(function()
+            button:Activate()
+            fired = true
+        end)
+    end
+
+    return fired
+end
+
+local function getPlaytimeGui()
+    local playerGui = Player:FindFirstChild("PlayerGui")
+    if not playerGui then
+        return nil
+    end
+
+    local root = playerGui:FindFirstChild("PlaytimeGifts")
+    if not root then
+        return nil
+    end
+
+    local panel = root:FindFirstChild("Playtime")
+    local openHolder = root:FindFirstChild("PlaytimeBtn")
+    local openButton = openHolder and openHolder:FindFirstChild("Btn")
+
+    return root, panel, openButton
+end
+
+local function openPlaytimeRewards()
+    local root, panel, openButton = getPlaytimeGui()
+    if not root or not panel or not openButton then
+        warn("[AUTO CLAIM] Khong tim thay PlaytimeGifts / PlaytimeBtn.Btn")
+        return nil, nil
+    end
+
+    -- Always open the reward panel automatically before attempting a claim.
+    if not panel.Visible then
+        activatePlaytimeButton(openButton)
+        for _ = 1, 20 do
+            task.wait(0.1)
+            if panel.Visible then
+                break
+            end
+        end
+    end
+
+    if not panel.Visible then
+        warn("[AUTO CLAIM] Da bam mo Playtime nhung panel chua hien")
+        return root, panel
+    end
+
+    return root, panel
+end
+
+local function tryPlaytimeGuiClaim(index)
+    local root, panel = openPlaytimeRewards()
+    if not root or not panel or not panel.Visible then
+        return false
+    end
+
+    -- Wait for the reward list to finish rendering after the panel opens.
+    local claimButton
+    for _ = 1, 20 do
+        local body = panel:FindFirstChild("Body")
+        local frame = body and body:FindFirstChild("Frame")
+        local gift = frame and frame:FindFirstChild("Gift" .. index)
+        claimButton = gift and gift:FindFirstChild("Claim")
+        if claimButton and claimButton.Visible and claimButton.Active then
+            break
+        end
+        task.wait(0.1)
+    end
+
+    if claimButton and claimButton.Visible and claimButton.Active then
+        activatePlaytimeButton(claimButton)
+        task.wait(0.8)
+    else
+        warn("[AUTO CLAIM] Nut Claim chua san sang cho moc:", index)
+    end
+
+    local latestInfo = getPlaytimeInfo()
+    local success = isPlaytimeClaimed(latestInfo, index)
+
+    -- Keep the rewards panel open between milestones so the script does not
+    -- need another manual open/tab click. Close only after this check.
+    if panel.Visible then
+        local header = panel:FindFirstChild("Header")
+        local closeButton = header and header:FindFirstChild("Close")
+        if closeButton then
+            activatePlaytimeButton(closeButton)
+        end
+    end
+
+    return success
+end
+
+local function claimPlaytimeReward(index)
+    local beforeInfo = getPlaytimeInfo()
+    if isPlaytimeClaimed(beforeInfo, index) then
+        return true, false
+    end
+
+    -- Open the Playtime Gifts tab first, then press the actual Claim button.
+    -- The hidden remote-only attempt is intentionally removed because this
+    -- game may require its reward panel to be opened before the claim is accepted.
+    local guiSuccess = false
+    pcall(function()
+        guiSuccess = tryPlaytimeGuiClaim(index)
+    end)
+
+    if guiSuccess then
+        print("[AUTO CLAIM] Da mo tab va nhan moc Playtime:", index)
+        return true, true
+    end
+
+    -- One final direct verification/retry in case the server accepted the GUI
+    -- click slightly later than the first response.
+    task.wait(0.5)
+    local finalInfo = getPlaytimeInfo()
+    if isPlaytimeClaimed(finalInfo, index) then
+        print("[AUTO CLAIM] Da xac minh moc Playtime:", index)
+        return true, true
+    end
+
+    warn("[AUTO CLAIM] Chua nhan duoc moc:", index)
+    return false
+end
+
+local function rejoinAfterFinalPlaytimeClaim()
+    if PlaytimeRejoinTriggered then
+        return
+    end
+
+    PlaytimeRejoinTriggered = true
+    print("[AUTO CLAIM] Da nhan moc 30 phut. Dang rejoin...")
+    saveConfig()
+    task.wait(1.5)
+
+    local ok, err = pcall(function()
+        TeleportService:Teleport(game.PlaceId, Player)
+    end)
+
+    if not ok then
+        warn("[AUTO CLAIM] Teleport loi, thu lai:", err)
+        pcall(function()
+            TeleportService:Teleport(game.PlaceId)
+        end)
+    end
+end
+
+autoClaimBtn.MouseButton1Click:Connect(function()
+    AutoClaimEnabled = not AutoClaimEnabled
+    updateSettingsButtons()
+    scheduleSave()
+
+    configStatus.Text = AutoClaimEnabled
+        and "Auto Claim Playtime da bat."
+        or "Auto Claim Playtime da tat."
+end)
+
+task.spawn(function()
+    while Running and gui.Parent do
+        if AutoClaimEnabled then
+            local ok, err = pcall(function()
+                local info = getPlaytimeInfo()
+                if not info then
+                    return
+                end
+
+                local elapsed = getPlaytimeElapsed()
+
+                for index, requiredSeconds in ipairs(PlaytimeThresholds) do
+                    if not Running or not AutoClaimEnabled then
+                        break
+                    end
+
+                    if elapsed >= requiredSeconds
+                    and not isPlaytimeClaimed(info, index) then
+                        local claimed, newlyClaimed = claimPlaytimeReward(index)
+
+                        if claimed then
+                            info = getPlaytimeInfo() or info
+
+                            if index == 6 and newlyClaimed then
+                                rejoinAfterFinalPlaytimeClaim()
+                                break
+                            end
+                        end
+
+                        task.wait(0.35)
+                    end
+                end
+            end)
+
+            if not ok then
+                warn("[AUTO CLAIM] LOOP ERROR:", err)
+            end
+
+            task.wait(3)
+        else
+            task.wait(0.5)
+        end
+    end
+end)
+
 
 local function showSettings(show)
 settingsPanel.Visible = show
@@ -1109,11 +1406,11 @@ autoSaveBtn.MouseButton1Click:Connect(function()
 AutoSaveEnabled = not AutoSaveEnabled
 updateSettingsButtons()
 
-local success = saveConfig()  
+local success = saveConfig()
 
-configStatus.Text = success  
-    and (AutoSaveEnabled and "Auto Save da bat." or "Auto Save da tat.")  
-    or "Khong luu duoc - kiem tra writefile."
+configStatus.Text = success
+and (AutoSaveEnabled and "Auto Save da bat." or "Auto Save da tat.")
+or "Khong luu duoc - kiem tra writefile."
 
 end)
 
@@ -1121,36 +1418,37 @@ autoLoadBtn.MouseButton1Click:Connect(function()
 AutoLoadEnabled = not AutoLoadEnabled
 updateSettingsButtons()
 
-local success = saveConfig()  
+local success = saveConfig()
 
-configStatus.Text = success  
-    and (AutoLoadEnabled and "Auto Load da bat." or "Auto Load da tat.")  
-    or "Khong luu duoc - kiem tra writefile."
+configStatus.Text = success
+and (AutoLoadEnabled and "Auto Load da bat." or "Auto Load da tat.")
+or "Khong luu duoc - kiem tra writefile."
 
 end)
 
 saveNowBtn.MouseButton1Click:Connect(function()
 local success = saveConfig()
 
-configStatus.Text = success  
-    and "Da luu config vao file JSON!"  
-    or "Luu that bai - kiem tra executor."
+configStatus.Text = success
+and "Da luu config vao file JSON!"
+or "Luu that bai - kiem tra executor."
 
 end)
 
 loadNowBtn.MouseButton1Click:Connect(function()
 local success = loadConfig(true, false)
 
-if success then  
-    refreshConfigUI()  
+if success then
+refreshConfigUI()
 
-    task.spawn(function()  
-        setGameAutoStomp(FarmEnabled)  
-    end)  
+task.spawn(function()    
+    setGameAutoStomp(FarmEnabled)    
+end)    
 
-    configStatus.Text = "Da tai config tu file JSON!"  
-else  
-    configStatus.Text = "Khong tai duoc config - kiem tra file."  
+configStatus.Text = "Da tai config tu file JSON!"
+
+else
+configStatus.Text = "Khong tai duoc config - kiem tra file."
 end
 
 end)
@@ -1165,8 +1463,8 @@ refreshConfigUI()
 task.spawn(function()
 task.wait(1)
 
-if Running and gui.Parent then  
-    setGameAutoStomp(FarmEnabled)  
+if Running and gui.Parent then
+setGameAutoStomp(FarmEnabled)
 end
 
 end)
@@ -1232,11 +1530,11 @@ for i=1,#Zones do
 local index = ((currentZoneIndex+i-1)%#Zones)+1
 local zone = Zones[index]
 
-if SelectedZones[zone] then  
-        currentZoneIndex = index  
-        return zone  
-    end  
-end  
+if SelectedZones[zone] then
+currentZoneIndex = index
+return zone
+end
+end
 
 return nil
 
@@ -1251,11 +1549,11 @@ if not egg then
 return ""
 end
 
-local eggName = egg:GetAttribute("EggName")  
+local eggName = egg:GetAttribute("EggName")
 
-if type(eggName) == "string" and eggName ~= "" then  
-    return eggName  
-end  
+if type(eggName) == "string" and eggName ~= "" then
+return eggName
+end
 
 return egg.Name
 
@@ -1266,11 +1564,11 @@ if not egg then
 return ""
 end
 
-local rarity = egg:GetAttribute("Rarity")  
+local rarity = egg:GetAttribute("Rarity")
 
-if type(rarity) == "string" then  
-    return rarity  
-end  
+if type(rarity) == "string" then
+return rarity
+end
 
 return ""
 
@@ -1281,32 +1579,32 @@ if not egg then
 return false
 end
 
-local name = getEggName(egg)  
-local rarity = getEggRarity(egg)  
+local name = getEggName(egg)
+local rarity = getEggRarity(egg)
 
--- LIMITED  
-if name == "Turkey Egg"  
-or rarity == "Limited" then  
-    return SelectedEggs["Turkey Egg (Limited)"] == true  
-end  
+-- LIMITED
+if name == "Turkey Egg"
+or rarity == "Limited" then
+return SelectedEggs["Turkey Egg (Limited)"] == true
+end
 
--- OMEGA  
-if name == "Venom Fang Egg"  
-or rarity == "Omega" then  
-    return SelectedEggs["Venom Fang Egg (Omega)"] == true  
-end  
+-- OMEGA
+if name == "Venom Fang Egg"
+or rarity == "Omega" then
+return SelectedEggs["Venom Fang Egg (Omega)"] == true
+end
 
--- FROST TUSK  
-if name == "Frost Tusk Egg" then  
-    return SelectedEggs["Frost Tusk Egg"] == true  
-end  
+-- FROST TUSK
+if name == "Frost Tusk Egg" then
+return SelectedEggs["Frost Tusk Egg"] == true
+end
 
--- LAVA HORN  
-if name == "Lava Horn Egg" then  
-    return SelectedEggs["Lava Horn Egg"] == true  
-end  
+-- LAVA HORN
+if name == "Lava Horn Egg" then
+return SelectedEggs["Lava Horn Egg"] == true
+end
 
--- CAC TRUNG CON LAI  
+-- CAC TRUNG CON LAI
 return SelectedEggs["Other Eggs"] == true
 
 end
@@ -1315,25 +1613,25 @@ local function getEggPriority(egg)
 local name = getEggName(egg)
 local rarity = getEggRarity(egg)
 
--- Uu tien 1: LIMITED  
-if name == "Turkey Egg"  
-or rarity == "Limited" then  
-    return 1  
-end  
+-- Uu tien 1: LIMITED
+if name == "Turkey Egg"
+or rarity == "Limited" then
+return 1
+end
 
--- Uu tien 2: OMEGA  
-if name == "Venom Fang Egg"  
-or rarity == "Omega" then  
-    return 2  
-end  
+-- Uu tien 2: OMEGA
+if name == "Venom Fang Egg"
+or rarity == "Omega" then
+return 2
+end
 
--- Uu tien 3: HAI TRUNG TITAN  
-if name == "Frost Tusk Egg"  
-or name == "Lava Horn Egg" then  
-    return 3  
-end  
+-- Uu tien 3: HAI TRUNG TITAN
+if name == "Frost Tusk Egg"
+or name == "Lava Horn Egg" then
+return 3
+end
 
--- Uu tien 4: CAC TRUNG KHAC  
+-- Uu tien 4: CAC TRUNG KHAC
 return 4
 
 end
@@ -1349,23 +1647,24 @@ if not folder then
 return nil
 end
 
-local bestEgg = nil  
-local bestPriority = math.huge  
+local bestEgg = nil
+local bestPriority = math.huge
 
-for _,egg in ipairs(folder:GetChildren()) do  
-    if egg:IsA("Model")  
-    and egg:GetAttribute("State") == "Idle"  
-    and egg.PrimaryPart  
-    and isEggSelected(egg) then  
+for _,egg in ipairs(folder:GetChildren()) do
+if egg:IsA("Model")
+and egg:GetAttribute("State") == "Idle"
+and egg.PrimaryPart
+and isEggSelected(egg) then
 
-        local priority = getEggPriority(egg)  
+local priority = getEggPriority(egg)    
 
-        if priority < bestPriority then  
-            bestPriority = priority  
-            bestEgg = egg  
-        end  
-    end  
-end  
+    if priority < bestPriority then    
+        bestPriority = priority    
+        bestEgg = egg    
+    end    
+end
+
+end
 
 return bestEgg
 
@@ -1381,33 +1680,34 @@ local bestEgg = nil
 local bestZone = nil
 local bestPriority = 3
 
-for _,zoneName in ipairs(Zones) do  
-    if SelectedZones[zoneName] then  
-        local folder = Eggs:FindFirstChild(zoneName)  
+for _,zoneName in ipairs(Zones) do
+if SelectedZones[zoneName] then
+local folder = Eggs:FindFirstChild(zoneName)
 
-        if folder then  
-            for _,egg in ipairs(folder:GetChildren()) do  
-                if egg:IsA("Model")  
-                and egg:GetAttribute("State") == "Idle"  
-                and egg.PrimaryPart  
-                and isEggSelected(egg) then  
+if folder then    
+        for _,egg in ipairs(folder:GetChildren()) do    
+            if egg:IsA("Model")    
+            and egg:GetAttribute("State") == "Idle"    
+            and egg.PrimaryPart    
+            and isEggSelected(egg) then    
 
-                    local priority = getEggPriority(egg)  
+                local priority = getEggPriority(egg)    
 
-                    if priority <= 2 and priority < bestPriority then  
-                        bestPriority = priority  
-                        bestEgg = egg  
-                        bestZone = zoneName  
+                if priority <= 2 and priority < bestPriority then    
+                    bestPriority = priority    
+                    bestEgg = egg    
+                    bestZone = zoneName    
 
-                        if bestPriority == 1 then  
-                            return bestEgg, bestZone  
-                        end  
-                    end  
-                end  
-            end  
-        end  
-    end  
-end  
+                    if bestPriority == 1 then    
+                        return bestEgg, bestZone    
+                    end    
+                end    
+            end    
+        end    
+    end    
+end
+
+end
 
 return bestEgg, bestZone
 
@@ -1416,13 +1716,13 @@ end
 local function teleportToEgg(egg)
 local root = getRoot()
 
-if not root or not egg or not egg.PrimaryPart then  
-    return false  
-end  
+if not root or not egg or not egg.PrimaryPart then
+return false
+end
 
-root.CFrame = CFrame.new(  
-    egg.PrimaryPart.Position + Vector3.new(0,3,0)  
-)  
+root.CFrame = CFrame.new(
+egg.PrimaryPart.Position + Vector3.new(0,3,0)
+)
 
 return true
 
@@ -1447,11 +1747,11 @@ if MinIncome <= 0 then
 return true
 end
 
-local income = getPetIncome(pet)  
+local income = getPetIncome(pet)
 
-if income == nil then  
-    return false  
-end  
+if income == nil then
+return false
+end
 
 return income >= MinIncome
 
@@ -1468,22 +1768,23 @@ if not folder then
 return nil
 end
 
-for _,pet in ipairs(folder:GetChildren()) do  
-    if pet:IsA("Configuration")  
-    and isPetSelected(pet) then  
+for _,pet in ipairs(folder:GetChildren()) do
+if pet:IsA("Configuration")
+and isPetSelected(pet) then
 
-        local retryAt = FailedPets[pet.Name] or 0  
+local retryAt = FailedPets[pet.Name] or 0    
 
-        if os.clock() >= retryAt then  
-            local ending = pet:GetAttribute("End")  
+    if os.clock() >= retryAt then    
+        local ending = pet:GetAttribute("End")    
 
-            if not ending or type(ending) ~= "number"  
-            or ending > os.time() then  
-                return pet  
-            end  
-        end  
-    end  
-end  
+        if not ending or type(ending) ~= "number"    
+        or ending > os.time() then    
+            return pet    
+        end    
+    end    
+end
+
+end
 
 return nil
 
@@ -1492,12 +1793,12 @@ end
 local function waitForCarry(expected, timeout)
 local started = os.clock()
 
-while os.clock()-started < timeout do  
-    if Player:GetAttribute("Carry") == expected then  
-        return true  
-    end  
-    task.wait(0.05)  
-end  
+while os.clock()-started < timeout do
+if Player:GetAttribute("Carry") == expected then
+return true
+end
+task.wait(0.05)
+end
 
 return Player:GetAttribute("Carry") == expected
 
@@ -1512,53 +1813,55 @@ if pet then
 RetryPet = pet
 end
 
-if not Player:GetAttribute("Carry") then  
-    RetryPet = nil  
+if not Player:GetAttribute("Carry") then
+RetryPet = nil
 
-    if pet then  
-        EquipPending = true  
-    end  
+if pet then    
+    EquipPending = true    
+end    
 
-    return pet ~= nil  
-end  
+return pet ~= nil
 
-while Running and Player:GetAttribute("Carry") do  
-    local root = getRoot()  
+end
 
-    if not root then  
-        task.wait(0.15)  
-        continue  
-    end  
+while Running and Player:GetAttribute("Carry") do
+local root = getRoot()
 
-    root.CFrame = CFrame.new(ReturnPosition)  
-    task.wait(0.25)  
+if not root then    
+    task.wait(0.15)    
+    continue    
+end    
 
-    if not Player:GetAttribute("Carry") then  
-        RetryPet = nil  
+root.CFrame = CFrame.new(ReturnPosition)    
+task.wait(0.25)    
 
-        if pet then  
-            EquipPending = true  
-        end  
+if not Player:GetAttribute("Carry") then    
+    RetryPet = nil    
 
-        return true  
-    end  
+    if pet then    
+        EquipPending = true    
+    end    
 
-    pcall(function()  
-        DropRemote:FireServer()  
-    end)  
+    return true    
+end    
 
-    if waitForCarry(false,0.5) then  
-        RetryPet = nil  
+pcall(function()    
+    DropRemote:FireServer()    
+end)    
 
-        if pet then  
-            EquipPending = true  
-        end  
+if waitForCarry(false,0.5) then    
+    RetryPet = nil    
 
-        return true  
-    end  
+    if pet then    
+        EquipPending = true    
+    end    
 
-    task.wait(0.2)  
-end  
+    return true    
+end    
+
+task.wait(0.2)
+
+end
 
 return false
 
@@ -1573,75 +1876,76 @@ if not pet or not pet.Parent then
 return false
 end
 
-local from = pet:GetAttribute("From")  
+local from = pet:GetAttribute("From")
 
-if typeof(from) ~= "Vector3" then  
-    return false  
-end  
+if typeof(from) ~= "Vector3" then
+return false
+end
 
-local heights = {3,5,7,9,12,15}  
+local heights = {3,5,7,9,12,15}
 
-for _,height in ipairs(heights) do  
-    if not Running then  
-        return false  
-    end  
+for _,height in ipairs(heights) do
+if not Running then
+return false
+end
 
-    if Player:GetAttribute("Carry") then  
-        return returnCarriedPet(pet)  
-    end  
+if Player:GetAttribute("Carry") then    
+    return returnCarriedPet(pet)    
+end    
 
-    if not CollectEnabled and not EquipPending and RetryPet ~= pet then  
-        return false  
-    end  
+if not CollectEnabled and not EquipPending and RetryPet ~= pet then    
+    return false    
+end    
 
-    if not pet.Parent then  
-        return false  
-    end  
+if not pet.Parent then    
+    return false    
+end    
 
-    local root = getRoot()  
+local root = getRoot()    
 
-    if not root then  
-        task.wait(0.15)  
-        continue  
-    end  
+if not root then    
+    task.wait(0.15)    
+    continue    
+end    
 
-    root.CFrame = CFrame.new(  
-        from+Vector3.new(0,height,0)  
-    )  
+root.CFrame = CFrame.new(    
+    from+Vector3.new(0,height,0)    
+)    
 
-    task.wait(0.12)  
+task.wait(0.12)    
 
-    if Player:GetAttribute("Carry") then  
-        return returnCarriedPet(pet)  
-    end  
+if Player:GetAttribute("Carry") then    
+    return returnCarriedPet(pet)    
+end    
 
-    pcall(function()  
-        PickupRemote:FireServer(pet.Name)  
-    end)  
+pcall(function()    
+    PickupRemote:FireServer(pet.Name)    
+end)    
 
-    local started = os.clock()  
+local started = os.clock()    
 
-    while os.clock()-started < 0.8 do  
-        if Player:GetAttribute("Carry") then  
-            RetryPet = pet  
-            task.wait(0.15)  
+while os.clock()-started < 0.8 do    
+    if Player:GetAttribute("Carry") then    
+        RetryPet = pet    
+        task.wait(0.15)    
 
-            local success = returnCarriedPet(pet)  
+        local success = returnCarriedPet(pet)    
 
-            if success then  
-                return true  
-            end  
+        if success then    
+            return true    
+        end    
 
-            break  
-        end  
+        break    
+    end    
 
-        task.wait(0.04)  
-    end  
-end  
+    task.wait(0.04)    
+end
 
-if RetryPet ~= pet then  
-    FailedPets[pet.Name] = os.clock()+CollectCooldown  
-end  
+end
+
+if RetryPet ~= pet then
+FailedPets[pet.Name] = os.clock()+CollectCooldown
+end
 
 return false
 
@@ -1657,72 +1961,75 @@ returnCarriedPet(RetryPet)
 return true
 end
 
-if CollectBusy or EquipBusy then  
-    return true  
-end  
+if CollectBusy or EquipBusy then
+return true
+end
 
-local pet = nil  
+local pet = nil
 
-if RetryPet and RetryPet.Parent  
-and isPetSelected(RetryPet) then  
-    pet = RetryPet  
-else  
-    RetryPet = nil  
+if RetryPet and RetryPet.Parent
+and isPetSelected(RetryPet) then
+pet = RetryPet
+else
+RetryPet = nil
 
-    if CollectEnabled then  
-        pet = findPet()  
-    end  
-end  
+if CollectEnabled then    
+    pet = findPet()    
+end
 
-if pet then  
-    CollectBusy = true  
+end
 
-    local ok, err = pcall(function()  
-        collectPet(pet)  
-    end)  
+if pet then
+CollectBusy = true
 
-    if not ok then  
-        warn("[AUTO COLLECT] ERROR:", err)  
-    end  
+local ok, err = pcall(function()    
+    collectPet(pet)    
+end)    
 
-    CollectBusy = false  
-    return true  
-end  
+if not ok then    
+    warn("[AUTO COLLECT] ERROR:", err)    
+end    
 
-if EquipPending then  
-    task.wait(EquipCheckDelay)  
+CollectBusy = false    
+return true
 
-    if not Running then  
-        return true  
-    end  
+end
 
-    if Player:GetAttribute("Carry") then  
-        returnCarriedPet(RetryPet)  
-        return true  
-    end  
+if EquipPending then
+task.wait(EquipCheckDelay)
 
-    if CollectEnabled then  
-        pet = findPet()  
-    end  
+if not Running then    
+    return true    
+end    
 
-    if pet then  
-        CollectBusy = true  
+if Player:GetAttribute("Carry") then    
+    returnCarriedPet(RetryPet)    
+    return true    
+end    
 
-        local ok, err = pcall(function()  
-            collectPet(pet)  
-        end)  
+if CollectEnabled then    
+    pet = findPet()    
+end    
 
-        if not ok then  
-            warn("[AUTO COLLECT] ERROR:", err)  
-        end  
+if pet then    
+    CollectBusy = true    
 
-        CollectBusy = false  
-        return true  
-    end  
+    local ok, err = pcall(function()    
+        collectPet(pet)    
+    end)    
 
-    runEquipBest()  
-    return true  
-end  
+    if not ok then    
+        warn("[AUTO COLLECT] ERROR:", err)    
+    end    
+
+    CollectBusy = false    
+    return true    
+end    
+
+runEquipBest()    
+return true
+
+end
 
 return false
 
@@ -1735,59 +2042,60 @@ end
 local function loadZone(zoneName)
 local pos = ZonePositions[zoneName]
 
-if not pos then  
-    return false  
-end  
+if not pos then
+return false
+end
 
-currentTarget = nil  
+currentTarget = nil
 
-for attempt = 1, 5 do  
-    if not FarmEnabled or not Running then  
-        return false  
-    end  
+for attempt = 1, 5 do
+if not FarmEnabled or not Running then
+return false
+end
 
-    local char = Player.Character  
-    local root = char and char:FindFirstChild("HumanoidRootPart")  
+local char = Player.Character    
+local root = char and char:FindFirstChild("HumanoidRootPart")    
 
-    if not root then  
-        task.wait(0.3)  
-        continue  
-    end  
+if not root then    
+    task.wait(0.3)    
+    continue    
+end    
 
-    pcall(function()  
-        root.AssemblyLinearVelocity = Vector3.zero  
-        root.CFrame = CFrame.new(pos)  
-    end)  
+pcall(function()    
+    root.AssemblyLinearVelocity = Vector3.zero    
+    root.CFrame = CFrame.new(pos)    
+end)    
 
-    for i = 1, 10 do  
-        task.wait(0.15)  
+for i = 1, 10 do    
+    task.wait(0.15)    
 
-        if not FarmEnabled or not Running then  
-            return false  
-        end  
+    if not FarmEnabled or not Running then    
+        return false    
+    end    
 
-        char = Player.Character  
-        root = char and char:FindFirstChild("HumanoidRootPart")  
+    char = Player.Character    
+    root = char and char:FindFirstChild("HumanoidRootPart")    
 
-        if root and (root.Position - pos).Magnitude <= 15 then  
-            break  
-        end  
-    end  
+    if root and (root.Position - pos).Magnitude <= 15 then    
+        break    
+    end    
+end    
 
-    char = Player.Character  
-    root = char and char:FindFirstChild("HumanoidRootPart")  
+char = Player.Character    
+root = char and char:FindFirstChild("HumanoidRootPart")    
 
-    if root and (root.Position - pos).Magnitude <= 15 then  
-        print("[TELEPORT] Den zone:", zoneName)  
-        task.wait(0.3)  
-        return true  
-    end  
+if root and (root.Position - pos).Magnitude <= 15 then    
+    print("[TELEPORT] Den zone:", zoneName)    
+    task.wait(0.3)    
+    return true    
+end    
 
-    warn("[TELEPORT] Thu lai:", zoneName, attempt, "/5")  
-    task.wait(0.3)  
-end  
+warn("[TELEPORT] Thu lai:", zoneName, attempt, "/5")    
+task.wait(0.3)
 
-warn("[TELEPORT] That bai:", zoneName)  
+end
+
+warn("[TELEPORT] That bai:", zoneName)
 return false
 
 end
@@ -1801,106 +2109,110 @@ if not FarmEnabled then
 return activeZone
 end
 
-if Player:GetAttribute("Carry") then  
-    return activeZone  
-end  
+if Player:GetAttribute("Carry") then
+return activeZone
+end
 
-if CollectEnabled and findPet() then  
-    return activeZone  
-end  
+if CollectEnabled and findPet() then
+return activeZone
+end
 
-local root = getRoot()  
-if not root then  
-    return activeZone  
-end  
+local root = getRoot()
+if not root then
+return activeZone
+end
 
---==================================================  
--- UU TIEN TIM LIMITED TRUOC, SAU DO DEN OMEGA  
--- CHI TIM TRONG CAC ZONE DA DUOC CHON  
---==================================================  
+--==================================================
+-- UU TIEN TIM LIMITED TRUOC, SAU DO DEN OMEGA
+-- CHI TIM TRONG CAC ZONE DA DUOC CHON
+--==================================================
 
-local priorityEgg, priorityZone = findPriorityEgg()  
+local priorityEgg, priorityZone = findPriorityEgg()
 
-if priorityEgg and priorityZone then  
-    if activeZone ~= priorityZone then  
-        activeZone = priorityZone  
+if priorityEgg and priorityZone then
+if activeZone ~= priorityZone then
+activeZone = priorityZone
 
-        local loaded = loadZone(activeZone)  
-        if not loaded then  
-            return nil  
-        end  
-    end  
+local loaded = loadZone(activeZone)    
+    if not loaded then    
+        return nil    
+    end    
+end    
 
-    currentTarget = priorityEgg  
-end  
+currentTarget = priorityEgg
 
---==================================================  
--- NEU CHUA CO ZONE THI CHON ZONE TIEP THEO  
---==================================================  
+end
 
-if not activeZone or not SelectedZones[activeZone] then  
-    activeZone = nextSelectedZone()  
+--==================================================
+-- NEU CHUA CO ZONE THI CHON ZONE TIEP THEO
+--==================================================
 
-    if activeZone then  
-        local loaded = loadZone(activeZone)  
-        if not loaded then  
-            return nil  
-        end  
-    else  
-        return nil  
-    end  
-end  
+if not activeZone or not SelectedZones[activeZone] then
+activeZone = nextSelectedZone()
 
-if CollectEnabled and findPet() then  
-    return activeZone  
-end  
+if activeZone then    
+    local loaded = loadZone(activeZone)    
+    if not loaded then    
+        return nil    
+    end    
+else    
+    return nil    
+end
 
-local folder = Eggs:FindFirstChild(activeZone)  
+end
 
-if not folder then  
-    task.wait(0.5)  
-    return activeZone  
-end  
+if CollectEnabled and findPet() then
+return activeZone
+end
 
-if not currentTarget  
-or not currentTarget.Parent  
-or currentTarget:GetAttribute("State") ~= "Idle"  
-or not currentTarget.PrimaryPart  
-or not isEggSelected(currentTarget) then  
+local folder = Eggs:FindFirstChild(activeZone)
 
-    currentTarget = findEgg(activeZone)  
-end  
+if not folder then
+task.wait(0.5)
+return activeZone
+end
 
-if not currentTarget then  
-    task.wait(0.5)  
-    return activeZone  
-end  
+if not currentTarget
+or not currentTarget.Parent
+or currentTarget:GetAttribute("State") ~= "Idle"
+or not currentTarget.PrimaryPart
+or not isEggSelected(currentTarget) then
 
-if (root.Position-currentTarget.PrimaryPart.Position).Magnitude > 7 then  
-    teleportToEgg(currentTarget)  
-    task.wait(0.2)  
-end  
+currentTarget = findEgg(activeZone)
 
-if CollectEnabled and findPet() then  
-    currentTarget = nil  
-    return activeZone  
-end  
+end
 
-if not FarmEnabled or Player:GetAttribute("Carry") then  
-    return activeZone  
-end  
+if not currentTarget then
+task.wait(0.5)
+return activeZone
+end
 
-if currentTarget  
-and currentTarget.Parent  
-and currentTarget:GetAttribute("State") == "Idle"  
-and isEggSelected(currentTarget) then  
+if (root.Position-currentTarget.PrimaryPart.Position).Magnitude > 7 then
+teleportToEgg(currentTarget)
+task.wait(0.2)
+end
 
-    pcall(function()  
-        StompRemote:FireServer()  
-    end)  
-end  
+if CollectEnabled and findPet() then
+currentTarget = nil
+return activeZone
+end
 
-task.wait(Cooldown)  
+if not FarmEnabled or Player:GetAttribute("Carry") then
+return activeZone
+end
+
+if currentTarget
+and currentTarget.Parent
+and currentTarget:GetAttribute("State") == "Idle"
+and isEggSelected(currentTarget) then
+
+pcall(function()    
+    StompRemote:FireServer()    
+end)
+
+end
+
+task.wait(Cooldown)
 return activeZone
 
 end
@@ -1912,35 +2224,36 @@ end
 task.spawn(function()
 local activeZone = nil
 
-while Running and gui.Parent do  
-    local hum = getHumanoid()  
-    local root = getRoot()  
+while Running and gui.Parent do
+local hum = getHumanoid()
+local root = getRoot()
 
-    if not hum or hum.Health <= 0 or not root then  
-        task.wait(0.5)  
-    else  
-        if Player:GetAttribute("Carry") then  
-            returnCarriedPet(RetryPet)  
-        else  
-            local handled = false  
+if not hum or hum.Health <= 0 or not root then    
+    task.wait(0.5)    
+else    
+    if Player:GetAttribute("Carry") then    
+        returnCarriedPet(RetryPet)    
+    else    
+        local handled = false    
 
-            if CollectEnabled or RetryPet or EquipPending then  
-                handled = processAutoCollect()  
-            end  
+        if CollectEnabled or RetryPet or EquipPending then    
+            handled = processAutoCollect()    
+        end    
 
-            if not handled  
-            and not CollectBusy  
-            and not Player:GetAttribute("Carry")  
-            and not RetryPet  
-            and not EquipPending  
-            and FarmEnabled then  
+        if not handled    
+        and not CollectBusy    
+        and not Player:GetAttribute("Carry")    
+        and not RetryPet    
+        and not EquipPending    
+        and FarmEnabled then    
 
-                activeZone = farmStep(activeZone)  
-            end  
-        end  
-    end  
+            activeZone = farmStep(activeZone)    
+        end    
+    end    
+end    
 
-    task.wait(0.05)  
+task.wait(0.05)
+
 end
 
 end)
@@ -1953,23 +2266,23 @@ closeBtn.MouseButton1Click:Connect(function()
 local saved = saveConfig()
 print("[CONFIG] CLOSE SAVE:", saved)
 
-FarmEnabled = false  
-AutoFarmKeepAlive = false  
-CollectEnabled = false  
+FarmEnabled = false
+AutoFarmKeepAlive = false
+CollectEnabled = false
 
-task.spawn(function()  
-    setGameAutoStomp(false)  
-end)  
+task.spawn(function()
+setGameAutoStomp(false)
+end)
 
-if Player:GetAttribute("Carry") then  
-    task.spawn(function()  
-        returnCarriedPet(RetryPet)  
-        Running = false  
-        gui:Destroy()  
-    end)  
-else  
-    Running = false  
-    gui:Destroy()  
+if Player:GetAttribute("Carry") then
+task.spawn(function()
+returnCarriedPet(RetryPet)
+Running = false
+gui:Destroy()
+end)
+else
+Running = false
+gui:Destroy()
 end
 
 end)
@@ -1986,9 +2299,9 @@ title.InputBegan:Connect(function(input)
 if input.UserInputType == Enum.UserInputType.MouseButton1
 or input.UserInputType == Enum.UserInputType.Touch then
 
-dragging = true  
-    dragStart = input.Position  
-    startPos = main.Position  
+dragging = true
+dragStart = input.Position
+startPos = main.Position
 end
 
 end)
@@ -1999,14 +2312,15 @@ input.UserInputType == Enum.UserInputType.MouseMovement
 or input.UserInputType == Enum.UserInputType.Touch
 ) then
 
-local delta = input.Position-dragStart  
+local delta = input.Position-dragStart
 
-    main.Position = UDim2.new(  
-        startPos.X.Scale,  
-        startPos.X.Offset+delta.X,  
-        startPos.Y.Scale,  
-        startPos.Y.Offset+delta.Y  
-    )  
+main.Position = UDim2.new(    
+    startPos.X.Scale,    
+    startPos.X.Offset+delta.X,    
+    startPos.Y.Scale,    
+    startPos.Y.Offset+delta.Y    
+)
+
 end
 
 end)
@@ -2015,9 +2329,9 @@ UIS.InputEnded:Connect(function(input)
 if input.UserInputType == Enum.UserInputType.MouseButton1
 or input.UserInputType == Enum.UserInputType.Touch then
 
-dragging = false  
+dragging = false
 end
 
 end)
 
-print("AUTO STOMP + AUTO COLLECT + AUTO EQUIP + CONFIG + EGG FILTER READY")
+print("AUTO STOMP + AUTO COLLECT + AUTO EQUIP + AUTO CLAIM PLAYTIME + CONFIG + EGG FILTER READY")
