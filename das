@@ -1255,7 +1255,7 @@ local function tryPlaytimeGuiClaim(index)
 
     if claimButton and claimButton.Visible and claimButton.Active then
         activatePlaytimeButton(claimButton)
-        task.wait(0.8)
+        task.wait(0.2)
     else
         warn("[AUTO CLAIM] Nut Claim chua san sang cho moc:", index)
     end
