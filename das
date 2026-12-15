@@ -271,6 +271,7 @@ local FailedPets = {}
 local lastCollectTime = 0
 local RetryPet = nil
 local MinIncome = 0
+local FarmNeedsResume = false
 
 --==================================================
 -- AUTO SAVE / AUTO LOAD CONFIG
@@ -1874,14 +1875,14 @@ RetryPet = pet
 end
 
 if not Player:GetAttribute("Carry") then
-RetryPet = nil
+    RetryPet = nil
 
-if pet then    
-    EquipPending = true    
-end    
+    if pet then
+        EquipPending = true
+        FarmNeedsResume = true
+    end
 
-return pet ~= nil
-
+    return pet ~= nil
 end
 
 while Running and Player:GetAttribute("Carry") do
@@ -1895,29 +1896,31 @@ end
 root.CFrame = CFrame.new(ReturnPosition)    
 task.wait(0.25)    
 
-if not Player:GetAttribute("Carry") then    
-    RetryPet = nil    
+if not Player:GetAttribute("Carry") then
+    RetryPet = nil
 
-    if pet then    
-        EquipPending = true    
-    end    
+    if pet then
+        EquipPending = true
+        FarmNeedsResume = true
+    end
 
-    return true    
+    return true
 end    
 
 pcall(function()    
     DropRemote:FireServer()    
 end)    
 
-if waitForCarry(false,0.5) then    
-    RetryPet = nil    
+if waitForCarry(false,0.5) then
+    RetryPet = nil
 
-    if pet then    
-        EquipPending = true    
-    end    
+    if pet then
+        EquipPending = true
+        FarmNeedsResume = true
+    end
 
-    return true    
-end    
+    return true
+end
 
 task.wait(0.2)
 
@@ -2166,7 +2169,25 @@ end
 
 local function farmStep(activeZone)
 if not FarmEnabled then
-return activeZone
+    return activeZone
+end
+
+-- SAU KHI THA PET: QUAY LAI ZONE FARM
+if FarmNeedsResume then
+    FarmNeedsResume = false
+    currentTarget = nil
+
+    if activeZone and SelectedZones[activeZone] then
+        print("[AUTO FARM] Pet da tha - dang quay lai zone:", activeZone)
+
+        local loaded = loadZone(activeZone)
+        if not loaded then
+            FarmNeedsResume = true
+            return nil
+        end
+
+        return activeZone
+    end
 end
 
 if Player:GetAttribute("Carry") then
