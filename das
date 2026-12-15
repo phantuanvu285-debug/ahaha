@@ -1469,34 +1469,72 @@ end
 -- LOAD ZONE
 --==================================================
 
+
+--==================================================
+-- LOAD ZONE - TELEPORT RETRY
+--==================================================
+
 local function loadZone(zoneName)
-    local root = getRoot()
     local pos = ZonePositions[zoneName]
 
-    if not root or not pos then
+    if not pos then
         return false
     end
 
     currentTarget = nil
-    root.CFrame = CFrame.new(pos)
 
-    for i=1,20 do
-        if not FarmEnabled then
+    -- Thu lai toi da 5 lan neu teleport that bai
+    for attempt = 1, 5 do
+        if not FarmEnabled or not Running then
             return false
         end
 
-        if CollectEnabled and findPet() then
-            return false
+        local char = Player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+
+        if not root then
+            task.wait(0.3)
+            continue
         end
 
-        if Player:GetAttribute("Carry") then
-            return false
+        -- Teleport
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.CFrame = CFrame.new(pos)
+        end)
+
+        -- Cho nhan vat den vi tri
+        for i = 1, 10 do
+            task.wait(0.15)
+
+            if not FarmEnabled or not Running then
+                return false
+            end
+
+            char = Player.Character
+            root = char and char:FindFirstChild("HumanoidRootPart")
+
+            if root and (root.Position - pos).Magnitude <= 15 then
+                break
+            end
         end
 
-        task.wait(0.1)
+        -- Xac nhan da den noi
+        char = Player.Character
+        root = char and char:FindFirstChild("HumanoidRootPart")
+
+        if root and (root.Position - pos).Magnitude <= 15 then
+            print("[TELEPORT] Den zone:", zoneName)
+            task.wait(0.3)
+            return true
+        end
+
+        warn("[TELEPORT] Thu lai:", zoneName, attempt, "/5")
+        task.wait(0.3)
     end
 
-    return true
+    warn("[TELEPORT] That bai:", zoneName)
+    return false
 end
 
 --==================================================
