@@ -1255,7 +1255,7 @@ local function tryPlaytimeGuiClaim(index)
 
     if claimButton and claimButton.Visible and claimButton.Active then
         activatePlaytimeButton(claimButton)
-        task.wait(0.2)
+        task.wait(0.5)
     else
         warn("[AUTO CLAIM] Nut Claim chua san sang cho moc:", index)
     end
@@ -1266,6 +1266,7 @@ local function tryPlaytimeGuiClaim(index)
     -- Keep the rewards panel open between milestones so the script does not
     -- need another manual open/tab click. Close only after this check.
     if panel.Visible then
+task.wait(5)
         local header = panel:FindFirstChild("Header")
         local closeButton = header and header:FindFirstChild("Close")
         if closeButton then
