@@ -1,2413 +1,428 @@
---========================================================
--- ALEXANDRIA - SWORDS VS EGGS V5.3 FULL
--- MULTI ZONE + AUTO FARM + AUTO EQUIP BEST SWORD
--- AUTO SLASH BACKGROUND + AUTO COLLECT
--- AUTO EQUIP BEST PET - EVERY 5 MINUTES
--- AUTO LOAD + AUTO SAVE CONFIG
--- FIX AUTO EQUIP PET TOGGLE LOOP
---========================================================
--- ALEXANDRIA V5.3 - ANTI DUPLICATE
---========================================================
 
-if _G.AlexV53Booting then
-    return
-end
-
-if _G.AlexV53Active
-    and _G.Alex13Teleport
-    and _G.Alex13Teleport.Parent then
-    return
-end
-
-_G.AlexV53Booting = true
-
-if _G.Alex13Teleport then
-    pcall(function()
-        _G.Alex13Teleport:Destroy()
-    end)
-end
-
-_G.AlexSlashRunning = false
-_G.AlexFarmRunning = false
-_G.AlexCollectRunning = false
-_G.AlexEquipPetRunning = false
-
-task.wait(0.2)
-
---========================================================
+-- AUTO RAID: STEAM COLOSSUS + DRAGON TEMPEST
 -- AUTO EXECUTE ON SERVER HOP (DELTA)
---========================================================
 
-local AUTO_EXECUTE_URL =
-    "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/Anime"
+local AUTO_EXECUTE_URL = "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/Anime"
 
 local QueueTeleport = queue_on_teleport or queueonteleport
 
 if type(QueueTeleport) == "function" then
     pcall(function()
         QueueTeleport(
-            '_G.AlexV53Booting = nil; ' ..
-            '_G.AlexV53Active = nil; ' ..
             'loadstring(game:HttpGet("' .. AUTO_EXECUTE_URL .. '"))()'
         )
     end)
 end
 
+-- SERVICES
 local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
-local HttpService = game:GetService("HttpService")
+local CoreGui = game:GetService("CoreGui")
+local LocalPlayer = Players.LocalPlayer
 
-local Player = Players.LocalPlayer
-local PlayerGui = Player:WaitForChild("PlayerGui")
-local Build = Workspace:WaitForChild("Build"):WaitForChild("ZoneBuilds")
-
-_G.AlexSlashRunning = true
-
---========================================================
 -- CONFIG
---========================================================
+local GUI_NAME = "AutoRaidFull"
+local running = true
+local destroyed = false
+local currentAction = "Đang khởi động..."
+
+-- REMOVE OLD GUI
+pcall(function()
+    CoreGui:FindFirstChild(GUI_NAME):Destroy()
+end)
 
-local ZoneNames = {
-    "Forest", "Jungle", "Desert", "Snowy",
-    "Underwater", "Volcano", "Sakura", "Galactic",
-    "Hell", "Heaven", "Prehistoric", "Cyber City",
-    "Crystal Caverns"
-}
-
-local Zones = {}
-local SelectedZones = {}
-
-for i = 1, 13 do
-    SelectedZones[i] = true
-end
-
-local AutoSlashEnabled = true
-local AutoFarmEnabled = false
-local AutoCollectEnabled = false
-local AutoEquipPetEnabled = false
-
-local AutoEquipPetInterval = 100
-
-local CurrentTargetName = "None"
-local CurrentCollectName = "None"
-local CollectingNow = false
-
-local LastActivation = 0
-local Activating = false
-local LastEquipAttempt = 0
-
-local FarmTeleportOffset = Vector3.new(0, 3, 0)
-local NoDamageTimeout = 20
-
-local MinimumIncome = 100
-local SelectedRarities = {}
-local CollectCooldown = 0.5
-local HomeDepositWait = 5
-
-local HomeCFrame =
-    CFrame.new(101.155968, 38.499996, 11.479989)
-    * CFrame.Angles(0, math.rad(-142.059165), 0)
-
-local RarityOptions = {
-    "Common", "Uncommon", "Rare", "Epic",
-    "Legendary", "Mythic", "Cosmic", "Secret",
-    "Demonic", "Celestial", "Ascendant",
-    "Transcendent", "Apex", "Primordial",
-    "Empyrean", "Sovereign"
-}
-
-for _, rarity in ipairs(RarityOptions) do
-    SelectedRarities[rarity] = true
-end
-
---========================================================
--- AUTO LOAD / AUTO SAVE CONFIG
---========================================================
-
-local ConfigFile = "Alexandria_SwordsVsEggs_Config.json"
-local ConfigLoaded = false
-local SaveQueued = false
-
-local function SaveConfig()
-    if typeof(writefile) ~= "function" then
-        return false
-    end
-
-    local data = {
-        Version = 1,
-
-        SelectedZones = SelectedZones,
-        SelectedRarities = SelectedRarities,
-
-        MinimumIncome = MinimumIncome,
-
-        AutoFarmEnabled = AutoFarmEnabled,
-        AutoCollectEnabled = AutoCollectEnabled,
-        AutoSlashEnabled = AutoSlashEnabled,
-        AutoEquipPetEnabled = AutoEquipPetEnabled
-    }
-
-    local success, result = pcall(function()
-        local encoded = HttpService:JSONEncode(data)
-        writefile(ConfigFile, encoded)
-    end)
-
-    if not success then
-        warn("[ALEXANDRIA] Config save failed:", result)
-        return false
-    end
-
-    return true
-end
-
-local function LoadConfig()
-    if typeof(isfile) ~= "function"
-        or typeof(readfile) ~= "function" then
-
-        warn("[ALEXANDRIA] Executor does not support config loading")
-        return false
-    end
-
-    local exists = false
-
-    local checkOK, checkResult = pcall(function()
-        return isfile(ConfigFile)
-    end)
-
-    if checkOK then
-        exists = checkResult
-    end
-
-    if not exists then
-        SaveConfig()
-        return false
-    end
-
-    local success, data = pcall(function()
-        return HttpService:JSONDecode(readfile(ConfigFile))
-    end)
-
-    if not success or type(data) ~= "table" then
-        warn("[ALEXANDRIA] Config file invalid")
-        return false
-    end
-
-    -- RESTORE ZONES
-    if type(data.SelectedZones) == "table" then
-        for i = 1, 13 do
-            if data.SelectedZones[tostring(i)] ~= nil then
-                SelectedZones[i] =
-                    data.SelectedZones[tostring(i)] == true
-
-            elseif data.SelectedZones[i] ~= nil then
-                SelectedZones[i] =
-                    data.SelectedZones[i] == true
-            end
-        end
-    end
-
-    -- RESTORE RARITIES
-    if type(data.SelectedRarities) == "table" then
-        for _, rarity in ipairs(RarityOptions) do
-            if data.SelectedRarities[rarity] ~= nil then
-                SelectedRarities[rarity] =
-                    data.SelectedRarities[rarity] == true
-            end
-        end
-    end
-
-    -- RESTORE MINIMUM INCOME
-    local income = tonumber(data.MinimumIncome)
-
-    if income and income >= 0 then
-        MinimumIncome = income
-    end
-
-    -- RESTORE TOGGLES
-    AutoFarmEnabled = data.AutoFarmEnabled == true
-    AutoCollectEnabled = data.AutoCollectEnabled == true
-    AutoEquipPetEnabled = data.AutoEquipPetEnabled == true
-
-    -- AUTO SLASH ALWAYS ENABLED
-    AutoSlashEnabled = true
-
-    ConfigLoaded = true
-
-    print("[ALEXANDRIA] Config loaded successfully")
-
-    return true
-end
-
-local function RequestSaveConfig()
-    if SaveQueued then return end
-
-    SaveQueued = true
-
-    task.delay(0.5, function()
-        SaveQueued = false
-
-        if SaveConfig() then
-            print("[ALEXANDRIA] Config saved")
-        end
-    end)
-end
-
--- LOAD CONFIG BEFORE CREATING UI
-LoadConfig()
-
---========================================================
--- COLORS
---========================================================
-
-local C = {
-    Background = Color3.fromRGB(17, 18, 25),
-    Sidebar = Color3.fromRGB(21, 22, 31),
-    Panel = Color3.fromRGB(27, 28, 39),
-    Panel2 = Color3.fromRGB(34, 35, 49),
-    Border = Color3.fromRGB(59, 58, 82),
-    Purple = Color3.fromRGB(125, 91, 220),
-    PurpleDark = Color3.fromRGB(76, 57, 133),
-    Green = Color3.fromRGB(43, 145, 91),
-    Red = Color3.fromRGB(160, 55, 65),
-    Yellow = Color3.fromRGB(170, 125, 48),
-    Text = Color3.fromRGB(240, 239, 248),
-    Muted = Color3.fromRGB(155, 155, 175)
-}
-
---========================================================
--- HELPERS
---========================================================
-
-local function Corner(obj, radius)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, radius or 8)
-    c.Parent = obj
-end
-
-local function MakeLabel(parent, text, size, pos, fontSize, color)
-    local l = Instance.new("TextLabel")
-    l.BackgroundTransparency = 1
-    l.Size = size
-    l.Position = pos
-    l.Text = text
-    l.TextColor3 = color or C.Text
-    l.Font = Enum.Font.Gotham
-    l.TextSize = fontSize or 12
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.TextYAlignment = Enum.TextYAlignment.Center
-    l.Parent = parent
-    return l
-end
-
-local function MakeButton(parent, text, size, pos, color)
-    local b = Instance.new("TextButton")
-    b.Size = size
-    b.Position = pos
-    b.BackgroundColor3 = color or C.Panel2
-    b.BorderSizePixel = 0
-    b.Text = text
-    b.TextColor3 = C.Text
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 12
-    b.AutoButtonColor = true
-    b.Parent = parent
-    Corner(b, 7)
-    return b
-end
-
-local function MakePanel(parent, title, size, pos)
-    local f = Instance.new("Frame")
-    f.Size = size
-    f.Position = pos
-    f.BackgroundColor3 = C.Panel
-    f.BorderSizePixel = 0
-    f.Parent = parent
-    Corner(f, 9)
-
-    local s = Instance.new("UIStroke")
-    s.Color = C.Border
-    s.Parent = f
-
-    MakeLabel(
-        f, title,
-        UDim2.new(1, -20, 0, 30),
-        UDim2.fromOffset(12, 5),
-        12,
-        Color3.fromRGB(205, 190, 255)
-    )
-
-    return f
-end
-
-local function ParseIncome(value)
-    if typeof(value) == "number" then
-        return value
-    end
-
-    local s = tostring(value or "")
-        :upper()
-        :gsub("%s+", "")
-        :gsub("/S", "")
-
-    local number = tonumber(s:match("[%d%.]+"))
-    if not number then return nil end
-
-    local suffix = s:match("QA")
-        or s:match("QI")
-        or s:match("[KMBT]")
-
-    local multipliers = {
-        K = 1e3,
-        M = 1e6,
-        B = 1e9,
-        T = 1e12,
-        QA = 1e15,
-        QI = 1e18
-    }
-
-    return number * (multipliers[suffix] or 1)
-end
-
-local function FormatIncome(value)
-    if value >= 1e18 then
-        return string.format("%.2fQi", value / 1e18)
-    elseif value >= 1e15 then
-        return string.format("%.2fQa", value / 1e15)
-    elseif value >= 1e12 then
-        return string.format("%.2fT", value / 1e12)
-    elseif value >= 1e9 then
-        return string.format("%.2fB", value / 1e9)
-    elseif value >= 1e6 then
-        return string.format("%.2fM", value / 1e6)
-    elseif value >= 1e3 then
-        return string.format("%.2fK", value / 1e3)
-    end
-
-    return tostring(math.floor(value))
-end
-
-local function ScanZones()
-    table.clear(Zones)
-
-    for i = 1, 13 do
-        local model = Build:FindFirstChild("Zone" .. i)
-
-        if model and model:IsA("Model") then
-            local cf, size = model:GetBoundingBox()
-
-            Zones[i] = {
-                Model = model,
-                Name = ZoneNames[i],
-                Position = cf.Position,
-                Size = size
-            }
-        end
-    end
-end
-
-ScanZones()
-
---========================================================
--- CHARACTER
---========================================================
-
-local function GetCharacter()
-    local char = Player.Character or Player.CharacterAdded:Wait()
-    local root = char:FindFirstChild("HumanoidRootPart")
-        or char:WaitForChild("HumanoidRootPart")
-
-    return char, root
-end
-
-local function GetSword()
-    local char = Player.Character
-    if not char then return nil end
-
-    for _, obj in ipairs(char:GetChildren()) do
-        if obj:IsA("Tool")
-            and obj:GetAttribute("SlashKind") == "Sword" then
-            return obj
-        end
-    end
-
-    return nil
-end
-
---========================================================
 -- GUI
---========================================================
+local gui = Instance.new("ScreenGui")
+gui.Name = GUI_NAME
+gui.ResetOnSpawn = false
+gui.Parent = CoreGui
 
-local Gui = Instance.new("ScreenGui")
-Gui.Name = "Alex13Teleport"
-Gui.ResetOnSpawn = false
-Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-Gui.DisplayOrder = 999
-Gui.Parent = PlayerGui
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(260, 145)
+frame.Position = UDim2.new(0.5, -130, 0.5, -72)
+frame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+frame.BorderSizePixel = 0
+frame.Parent = gui
 
-_G.Alex13Teleport = Gui
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = frame
 
-local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(690, 550)
-Main.Position = UDim2.new(0.5, -345, 0.5, -275)
-Main.BackgroundColor3 = C.Background
-Main.BorderSizePixel = 0
-Main.Parent = Gui
-Corner(Main, 12)
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -15, 0, 30)
+title.Position = UDim2.fromOffset(8, 5)
+title.BackgroundTransparency = 1
+title.Text = "AUTO RAID BOSS"
+title.TextColor3 = Color3.fromRGB(255, 210, 70)
+title.TextSize = 17
+title.Font = Enum.Font.GothamBold
+title.Parent = frame
 
-local mainStroke = Instance.new("UIStroke")
-mainStroke.Color = C.Border
-mainStroke.Parent = Main
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, -20, 0, 48)
+status.Position = UDim2.fromOffset(10, 38)
+status.BackgroundColor3 = Color3.fromRGB(38, 38, 45)
+status.TextColor3 = Color3.new(1, 1, 1)
+status.TextSize = 13
+status.Font = Enum.Font.Gotham
+status.TextWrapped = true
+status.Text = "Đang khởi động..."
+status.Parent = frame
 
---========================================================
--- HEADER
---========================================================
+local statusCorner = Instance.new("UICorner")
+statusCorner.CornerRadius = UDim.new(0, 6)
+statusCorner.Parent = status
 
-local Header = Instance.new("Frame")
-Header.Size = UDim2.new(1, 0, 0, 48)
-Header.BackgroundColor3 = C.Sidebar
-Header.BorderSizePixel = 0
-Header.Parent = Main
-Corner(Header, 12)
+local stopButton = Instance.new("TextButton")
+stopButton.Size = UDim2.fromOffset(110, 32)
+stopButton.Position = UDim2.fromOffset(12, 98)
+stopButton.BackgroundColor3 = Color3.fromRGB(180, 55, 55)
+stopButton.Text = "STOP"
+stopButton.TextColor3 = Color3.new(1, 1, 1)
+stopButton.TextSize = 14
+stopButton.Font = Enum.Font.GothamBold
+stopButton.Parent = frame
 
-MakeLabel(
-    Header, "Λ  ALEXANDRIA",
-    UDim2.fromOffset(190, 42),
-    UDim2.fromOffset(16, 2),
-    17,
-    Color3.fromRGB(205, 185, 255)
-).Font = Enum.Font.GothamBold
+local closeButton = Instance.new("TextButton")
+closeButton.Size = UDim2.fromOffset(110, 32)
+closeButton.Position = UDim2.fromOffset(138, 98)
+closeButton.BackgroundColor3 = Color3.fromRGB(65, 65, 75)
+closeButton.Text = "X"
+closeButton.TextColor3 = Color3.new(1, 1, 1)
+closeButton.TextSize = 14
+closeButton.Font = Enum.Font.GothamBold
+closeButton.Parent = frame
 
-MakeLabel(
-    Header, "SWORDS VS EGGS",
-    UDim2.fromOffset(180, 42),
-    UDim2.fromOffset(190, 2),
-    11, C.Muted
-)
-
-local Min = MakeButton(
-    Header, "−",
-    UDim2.fromOffset(30, 29),
-    UDim2.new(1, -72, 0, 9),
-    C.Panel2
-)
-Min.TextSize = 19
-
-local Close = MakeButton(
-    Header, "×",
-    UDim2.fromOffset(30, 29),
-    UDim2.new(1, -37, 0, 9),
-    C.Red
-)
-Close.TextSize = 18
-
---========================================================
--- DRAG
---========================================================
-
-local dragging = false
-local dragStart
-local startPos
-
-Header.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-
-        dragging = true
-        dragStart = input.Position
-        startPos = Main.Position
+local function setStatus(text)
+    currentAction = text
+    if status and status.Parent then
+        status.Text = text
     end
+end
+
+stopButton.MouseButton1Click:Connect(function()
+    running = false
+    setStatus("Đã STOP - không chạy tiếp.")
 end)
 
-UserInputService.InputChanged:Connect(function(input)
-    if dragging and (
-        input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch
-    ) then
-
-        local delta = input.Position - dragStart
-
-        Main.Position = UDim2.new(
-            startPos.X.Scale,
-            startPos.X.Offset + delta.X,
-            startPos.Y.Scale,
-            startPos.Y.Offset + delta.Y
-        )
-    end
+closeButton.MouseButton1Click:Connect(function()
+    running = false
+    destroyed = true
+    gui:Destroy()
 end)
 
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
+-- BOSS CONFIG
+local bosses = {
+    {
+        name = "STEAM COLOSSUS",
+        promptPath = {
+            "RaidArena",
+            "RaidStartZone",
+            "PromptPart",
+            "FightPrompt"
+        },
+        position = Vector3.new(-243, 405, 6549)
+    },
+    {
+        name = "DRAGON TEMPEST",
+        promptPath = {
+            "StormCave_Zone",
+            "DragonTempestStart",
+            "DragonFightPrompt"
+        },
+        position = Vector3.new(-221.85, 303.5, -6961.42)
+    }
+}
 
-        dragging = false
+local function alive()
+    return running and not destroyed and gui.Parent ~= nil
+end
+
+local function waitSafe(seconds)
+    local finish = os.clock() + seconds
+    while alive() and os.clock() < finish do
+        task.wait(0.25)
     end
-end)
-
---========================================================
--- SIDEBAR + PAGES
---========================================================
-
-local Sidebar = Instance.new("Frame")
-Sidebar.Size = UDim2.new(0, 145, 1, -58)
-Sidebar.Position = UDim2.fromOffset(10, 53)
-Sidebar.BackgroundColor3 = C.Sidebar
-Sidebar.BorderSizePixel = 0
-Sidebar.Parent = Main
-Corner(Sidebar, 9)
-
-local Content = Instance.new("Frame")
-Content.Size = UDim2.new(1, -170, 1, -63)
-Content.Position = UDim2.fromOffset(160, 53)
-Content.BackgroundTransparency = 1
-Content.Parent = Main
-
-local Pages = {}
-local NavButtons = {}
-
-local function CreatePage(name)
-    local page = Instance.new("Frame")
-    page.Name = name
-    page.Size = UDim2.fromScale(1, 1)
-    page.BackgroundTransparency = 1
-    page.Visible = false
-    page.Parent = Content
-    Pages[name] = page
-    return page
+    return alive()
 end
 
-local FarmPage = CreatePage("Farm")
-local SettingsPage = CreatePage("Settings")
-
-local function ShowPage(name)
-    for pageName, page in pairs(Pages) do
-        page.Visible = pageName == name
+local function getPath(root, path)
+    local obj = root
+    for _, name in ipairs(path) do
+        if not obj then return nil end
+        obj = obj:FindFirstChild(name)
     end
-
-    for buttonName, button in pairs(NavButtons) do
-        button.BackgroundColor3 =
-            buttonName == name and C.PurpleDark or C.Panel
-    end
+    return obj
 end
 
-local function CreateNav(name, text, y)
-    local b = MakeButton(
-        Sidebar, "   " .. text,
-        UDim2.new(1, -16, 0, 38),
-        UDim2.fromOffset(8, y),
-        C.Panel
-    )
-
-    b.TextXAlignment = Enum.TextXAlignment.Left
-    NavButtons[name] = b
-
-    b.MouseButton1Click:Connect(function()
-        ShowPage(name)
-    end)
+local function getRaidMenu()
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pg then return nil end
+    return pg:FindFirstChild("RaidTeamMenu")
 end
 
-CreateNav("Farm", "⚔   FARM", 48)
-CreateNav("Settings", "⚙   SETTINGS", 93)
+local function getRaidStatus()
+    local menu = getRaidMenu()
+    if not menu then return nil end
 
-MakeLabel(
-    Sidebar, "ALEXANDRIA V5.3",
-    UDim2.new(1, -16, 0, 25),
-    UDim2.fromOffset(10, 190),
-    9, C.Muted
-)
+    local panel = menu:FindFirstChild("Panel", true)
+    if not panel then return nil end
 
---========================================================
--- FARM UI + ZONE SELECTION
---========================================================
-
-local FarmPanel = MakePanel(
-    FarmPage, "AUTO FARM CONTROL",
-    UDim2.new(1, -10, 0, 270),
-    UDim2.fromOffset(5, 5)
-)
-
-local FarmToggle = MakeButton(
-    FarmPanel, "START AUTO FARM",
-    UDim2.new(1, -24, 0, 36),
-    UDim2.fromOffset(12, 38),
-    C.Green
-)
-
-local FarmInfo = MakeLabel(
-    FarmPanel, "Auto Farm is ready",
-    UDim2.new(1, -24, 0, 20),
-    UDim2.fromOffset(12, 82),
-    10, C.Muted
-)
-
-local ZoneSummary = MakeLabel(
-    FarmPanel, "13 / 13 ZONES SELECTED",
-    UDim2.new(1, -24, 0, 20),
-    UDim2.fromOffset(12, 120),
-    10, C.Muted
-)
-
-local OpenZoneList = MakeButton(
-    FarmPanel, "ALL ZONES SELECTED  ▾",
-    UDim2.new(1, -24, 0, 36),
-    UDim2.fromOffset(12, 148),
-    C.PurpleDark
-)
-
---========================================================
--- AUTO COLLECT PANEL
---========================================================
-
-local CollectPanel = MakePanel(
-    FarmPage, "AUTO COLLECT",
-    UDim2.new(1, -10, 0, 175),
-    UDim2.fromOffset(5, 290)
-)
-
-local CollectToggle = MakeButton(
-    CollectPanel, "AUTO COLLECT: OFF",
-    UDim2.new(1, -24, 0, 34),
-    UDim2.fromOffset(12, 38),
-    C.Red
-)
-
-MakeLabel(
-    CollectPanel, "MINIMUM INCOME",
-    UDim2.new(0, 125, 0, 25),
-    UDim2.fromOffset(12, 79),
-    10, C.Muted
-)
-
-local IncomeBox = Instance.new("TextBox")
-IncomeBox.Size = UDim2.new(1, -150, 0, 30)
-IncomeBox.Position = UDim2.new(0, 138, 0, 76)
-IncomeBox.BackgroundColor3 = C.Panel2
-IncomeBox.BorderSizePixel = 0
-IncomeBox.Text = FormatIncome(MinimumIncome)
-IncomeBox.PlaceholderText = "Example: 1B/s"
-IncomeBox.TextColor3 = C.Text
-IncomeBox.PlaceholderColor3 = C.Muted
-IncomeBox.Font = Enum.Font.GothamBold
-IncomeBox.TextSize = 12
-IncomeBox.ClearTextOnFocus = false
-IncomeBox.Parent = CollectPanel
-Corner(IncomeBox, 7)
-
-local OpenRarityList = MakeButton(
-    CollectPanel, "SELECT RARITIES  ▾",
-    UDim2.new(1, -24, 0, 32),
-    UDim2.fromOffset(12, 116),
-    C.PurpleDark
-)
-
-local CollectInfo = MakeLabel(
-    CollectPanel, "Waiting for pickup...",
-    UDim2.new(1, -24, 0, 18),
-    UDim2.fromOffset(12, 150),
-    10, C.Muted
-)
-
---========================================================
--- SETTINGS + AUTO EQUIP PET UI
---========================================================
-
-MakeLabel(
-    SettingsPage, "Settings",
-    UDim2.new(1, -10, 0, 35),
-    UDim2.fromOffset(5, 2),
-    20, C.Text
-).Font = Enum.Font.GothamBold
-
-local EquipPetPanel = MakePanel(
-    SettingsPage, "AUTO EQUIP BEST PET",
-    UDim2.new(1, -10, 0, 135),
-    UDim2.fromOffset(5, 48)
-)
-
-local EquipPetToggle = MakeButton(
-    EquipPetPanel, "AUTO EQUIP PET: OFF",
-    UDim2.new(1, -24, 0, 36),
-    UDim2.fromOffset(12, 40),
-    C.Red
-)
-
-local EquipPetInfo = MakeLabel(
-    EquipPetPanel, "Automatically equip best pets every 5 minutes",
-    UDim2.new(1, -24, 0, 25),
-    UDim2.fromOffset(12, 83),
-    10, C.Muted
-)
-
---========================================================
--- FLOATING DROPDOWN CREATOR
---========================================================
-
-local function CreateFloatingDropdown(name, title)
-    local frame = Instance.new("Frame")
-    frame.Name = name
-    frame.Size = UDim2.fromOffset(290, 330)
-    frame.Position = UDim2.new(0.5, -145, 0.5, -165)
-    frame.BackgroundColor3 = C.Sidebar
-    frame.BorderSizePixel = 0
-    frame.Visible = false
-    frame.ZIndex = 50
-    frame.Parent = Gui
-    Corner(frame, 10)
-
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = C.Purple
-    stroke.Thickness = 1.5
-    stroke.Parent = frame
-
-    local titleLabel = Instance.new("TextLabel")
-    titleLabel.Size = UDim2.new(1, -50, 0, 34)
-    titleLabel.Position = UDim2.fromOffset(10, 5)
-    titleLabel.BackgroundTransparency = 1
-    titleLabel.Text = title
-    titleLabel.TextColor3 = C.Text
-    titleLabel.Font = Enum.Font.GothamBold
-    titleLabel.TextSize = 13
-    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-    titleLabel.ZIndex = 51
-    titleLabel.Parent = frame
-
-    local close = MakeButton(
-        frame, "×",
-        UDim2.fromOffset(27, 27),
-        UDim2.new(1, -34, 0, 7),
-        C.Red
-    )
-    close.ZIndex = 52
-
-    local all = MakeButton(
-        frame, "SELECT ALL",
-        UDim2.new(0.5, -15, 0, 29),
-        UDim2.fromOffset(10, 42),
-        C.Green
-    )
-    all.ZIndex = 51
-
-    local clear = MakeButton(
-        frame, "CLEAR",
-        UDim2.new(0.5, -15, 0, 29),
-        UDim2.new(0.5, 5, 0, 42),
-        C.Red
-    )
-    clear.ZIndex = 51
-
-    local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, -20, 1, -90)
-    scroll.Position = UDim2.fromOffset(10, 80)
-    scroll.BackgroundColor3 = C.Panel
-    scroll.BorderSizePixel = 0
-    scroll.ScrollBarThickness = 4
-    scroll.ScrollBarImageColor3 = C.Purple
-    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-    scroll.ZIndex = 51
-    scroll.Parent = frame
-    Corner(scroll, 7)
-
-    local layout = Instance.new("UIListLayout")
-    layout.Padding = UDim.new(0, 5)
-    layout.Parent = scroll
-
-    layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-        scroll.CanvasSize = UDim2.new(
-            0, 0, 0,
-            layout.AbsoluteContentSize.Y + 8
-        )
-    end)
-
-    close.MouseButton1Click:Connect(function()
-        frame.Visible = false
-    end)
-
-    return frame, scroll, all, clear
-end
-
---========================================================
--- ZONE DROPDOWN
---========================================================
-
-local Dropdown, DropScroll, SelectAll, ClearAll =
-    CreateFloatingDropdown("ZoneDropdown", "SELECT FARM ZONES")
-
-local ZoneRows = {}
-
-local function CountSelectedZones()
-    local count = 0
-
-    for i = 1, 13 do
-        if SelectedZones[i] then
-            count += 1
-        end
-    end
-
-    return count
-end
-
-local function GetFirstSelectedZone()
-    for i = 1, 13 do
-        if SelectedZones[i] and Zones[i] then
-            return i
-        end
+    local label = panel:FindFirstChild("Status")
+    if label and label:IsA("TextLabel") then
+        return label.Text
     end
 
     return nil
 end
 
-local function UpdateZoneSummary()
-    local count = CountSelectedZones()
+-- Parse "Next raid available in 11:24"
+local function parseCooldown(text)
+    if type(text) ~= "string" then return nil end
 
-    ZoneSummary.Text = count .. " / 13 ZONES SELECTED"
+    local minutes, seconds =
+        text:match("[Nn]ext raid available in%s*(%d+):(%d+)")
 
-    if count == 0 then
-        OpenZoneList.Text = "NO ZONES SELECTED"
-    elseif count == 13 then
-        OpenZoneList.Text = "ALL ZONES SELECTED  ▾"
-    else
-        OpenZoneList.Text = "SELECTED: " .. count .. " ZONES  ▾"
-    end
-end
-
-local function UpdateZoneRows()
-    for i = 1, 13 do
-        local row = ZoneRows[i]
-
-        if row then
-            if SelectedZones[i] then
-                row.Text = "✓   ZONE " .. i .. "  |  " .. ZoneNames[i]
-                row.BackgroundColor3 = C.PurpleDark
-            else
-                row.Text = "□   ZONE " .. i .. "  |  " .. ZoneNames[i]
-                row.BackgroundColor3 = C.Panel2
-            end
-        end
+    if minutes and seconds then
+        return tonumber(minutes) * 60 + tonumber(seconds)
     end
 
-    UpdateZoneSummary()
-end
+    local hours, mins, secs =
+        text:match("[Nn]ext raid available in%s*(%d+):(%d+):(%d+)")
 
-for i = 1, 13 do
-    local row = MakeButton(
-        DropScroll, "",
-        UDim2.new(1, -8, 0, 34),
-        UDim2.new(),
-        C.Panel2
-    )
-
-    row.LayoutOrder = i
-    row.TextXAlignment = Enum.TextXAlignment.Left
-    row.TextSize = 11
-    row.ZIndex = 52
-
-    ZoneRows[i] = row
-
-    row.MouseButton1Click:Connect(function()
-        SelectedZones[i] = not SelectedZones[i]
-        UpdateZoneRows()
-        RequestSaveConfig()
-    end)
-end
-
-SelectAll.MouseButton1Click:Connect(function()
-    for i = 1, 13 do
-        SelectedZones[i] = true
-    end
-
-    UpdateZoneRows()
-    RequestSaveConfig()
-end)
-
-ClearAll.MouseButton1Click:Connect(function()
-    for i = 1, 13 do
-        SelectedZones[i] = false
-    end
-
-    UpdateZoneRows()
-    RequestSaveConfig()
-end)
-
-OpenZoneList.MouseButton1Click:Connect(function()
-    Dropdown.Visible = not Dropdown.Visible
-    UpdateZoneRows()
-end)
-
---========================================================
--- RARITY DROPDOWN
---========================================================
-
-local RarityDropdown, RarityScroll, RarityAll, RarityClear =
-    CreateFloatingDropdown("RarityDropdown", "SELECT PET RARITIES")
-
-local RarityRows = {}
-
-local function CountSelectedRarities()
-    local count = 0
-
-    for _, rarity in ipairs(RarityOptions) do
-        if SelectedRarities[rarity] then
-            count += 1
-        end
-    end
-
-    return count
-end
-
-local function UpdateRaritySummary()
-    local total = #RarityOptions
-    local selected = CountSelectedRarities()
-
-    if selected == total then
-        OpenRarityList.Text = "ALL RARITIES SELECTED  ▾"
-    else
-        OpenRarityList.Text =
-            "RARITIES: " .. selected .. "/" .. total .. "  ▾"
-    end
-end
-
-local function UpdateRarityRows()
-    for rarity, row in pairs(RarityRows) do
-        if SelectedRarities[rarity] then
-            row.Text = "✓   " .. rarity
-            row.BackgroundColor3 = C.PurpleDark
-        else
-            row.Text = "□   " .. rarity
-            row.BackgroundColor3 = C.Panel2
-        end
-    end
-
-    UpdateRaritySummary()
-end
-
-local function BuildRarityRows()
-    for _, child in ipairs(RarityScroll:GetChildren()) do
-        if child:IsA("TextButton") then
-            child:Destroy()
-        end
-    end
-
-    table.clear(RarityRows)
-
-    for i, rarity in ipairs(RarityOptions) do
-        local row = MakeButton(
-            RarityScroll,
-            "",
-            UDim2.new(1, -8, 0, 34),
-            UDim2.new(),
-            C.Panel2
-        )
-
-        row.LayoutOrder = i
-        row.TextXAlignment = Enum.TextXAlignment.Left
-        row.TextSize = 11
-        row.ZIndex = 52
-
-        RarityRows[rarity] = row
-
-        row.MouseButton1Click:Connect(function()
-            SelectedRarities[rarity] =
-                not SelectedRarities[rarity]
-
-            UpdateRarityRows()
-            RequestSaveConfig()
-        end)
-    end
-
-    UpdateRarityRows()
-end
-
-RarityAll.MouseButton1Click:Connect(function()
-    for _, rarity in ipairs(RarityOptions) do
-        SelectedRarities[rarity] = true
-    end
-
-    UpdateRarityRows()
-    RequestSaveConfig()
-end)
-
-RarityClear.MouseButton1Click:Connect(function()
-    for _, rarity in ipairs(RarityOptions) do
-        SelectedRarities[rarity] = false
-    end
-
-    UpdateRarityRows()
-    RequestSaveConfig()
-end)
-
-OpenRarityList.MouseButton1Click:Connect(function()
-    RarityDropdown.Visible = not RarityDropdown.Visible
-
-    if RarityDropdown.Visible then
-        BuildRarityRows()
-    end
-end)
-
---========================================================
--- AUTO EQUIP BEST SWORD
---========================================================
-
-local function FindDescendantByName(parent, name)
-    if not parent then return nil end
-
-    return parent:FindFirstChild(name, true)
-end
-
-local function GetItemCatalog()
-    local catalogModule =
-        FindDescendantByName(ReplicatedStorage, "ItemCatalog")
-
-    if not catalogModule or not catalogModule:IsA("ModuleScript") then
-        return nil
-    end
-
-    local ok, catalog = pcall(require, catalogModule)
-
-    if ok and type(catalog) == "table" then
-        return catalog
+    if hours and mins and secs then
+        return tonumber(hours) * 3600
+            + tonumber(mins) * 60
+            + tonumber(secs)
     end
 
     return nil
 end
 
-local function GetInventorySnapshot()
-    local inventoryFolder =
-        ReplicatedStorage:FindFirstChild("SlashInventory")
+local function waitCooldown()
+    while alive() do
+        local text = getRaidStatus()
+        local remaining = parseCooldown(text)
 
-    local remotes = inventoryFolder
-        and inventoryFolder:FindFirstChild("Remotes")
-
-    local getSnapshot = remotes
-        and remotes:FindFirstChild("GetSnapshot")
-
-    if not getSnapshot then
-        return nil
-    end
-
-    local ok, result = pcall(function()
-        return getSnapshot:InvokeServer()
-    end)
-
-    if not ok or type(result) ~= "table" then
-        return nil
-    end
-
-    if type(result.Snapshot) == "table" then
-        return result.Snapshot
-    end
-
-    return result
-end
-
-local function GetSwordScore(item, catalog)
-    local definitionId = item.DefinitionId
-    if not definitionId then return nil end
-
-    local definition = catalog[definitionId]
-    if type(definition) ~= "table" then
-        return nil
-    end
-
-    local damage = tonumber(definition.Damage) or 0
-    local tier = tonumber(definition.Tier) or 0
-    local multiplier =
-        tonumber(definition.SkillDamageMultiplier) or 1
-
-    local score = damage * multiplier * 100000 + tier
-
-    return score, definition
-end
-
-local function AutoEquipBestSword()
-    if not AutoFarmEnabled then
-        return false
-    end
-
-    if os.clock() - LastEquipAttempt < 2 then
-        return false
-    end
-
-    LastEquipAttempt = os.clock()
-
-    local snapshot = GetInventorySnapshot()
-
-    if not snapshot then
-        FarmInfo.Text = "Equip: inventory snapshot unavailable"
-        return false
-    end
-
-    local items = snapshot.Items
-    local equipment = snapshot.Equipment
-
-    if type(items) ~= "table" then
-        FarmInfo.Text = "Equip: inventory items not found"
-        return false
-    end
-
-    local catalog = GetItemCatalog()
-
-    if not catalog then
-        FarmInfo.Text = "Equip: ItemCatalog not found"
-        return false
-    end
-
-    local bestUID = nil
-    local bestScore = -math.huge
-    local bestName = "Unknown"
-
-    for uid, item in pairs(items) do
-        if type(item) == "table" and item.Kind == "Sword" then
-            local score, definition = GetSwordScore(item, catalog)
-
-            if score and score > bestScore then
-                bestScore = score
-                bestUID = item.UID or uid
-                bestName = definition.DisplayName
-                    or item.DefinitionId
-                    or "Sword"
-            end
-        end
-    end
-
-    if not bestUID then
-        FarmInfo.Text = "Equip: no owned sword found"
-        return false
-    end
-
-    local heldUID = equipment and equipment.HeldUID
-
-    if heldUID == bestUID and GetSword() then
-        return true
-    end
-
-    local inventoryGui = PlayerGui:FindFirstChild("SlashInventory")
-    local equipRequest = inventoryGui
-        and inventoryGui:FindFirstChild("EquipRequest")
-
-    if not equipRequest then
-        FarmInfo.Text = "Equip: EquipRequest not found"
-        return false
-    end
-
-    local ok, err = pcall(function()
-        equipRequest:Fire(bestUID)
-    end)
-
-    if not ok then
-        FarmInfo.Text = "Equip failed: " .. tostring(err)
-        return false
-    end
-
-    FarmInfo.Text = "Equipping best sword: " .. tostring(bestName)
-
-    local started = os.clock()
-
-    repeat
-        task.wait(0.15)
-
-        local sword = GetSword()
-
-        if sword
-            and sword:GetAttribute("SlashItemUID") == bestUID then
-            FarmInfo.Text = "Equipped: " .. tostring(bestName)
+        if not remaining then
             return true
         end
-    until os.clock() - started >= 3
 
-    return true
-end
-
---========================================================
--- AUTO EQUIP BEST PET
---========================================================
-
-local function ClickEquipBestPet()
-    local hud = PlayerGui:FindFirstChild("SlashGameplayHUD")
-    local petsInventory = hud
-        and hud:FindFirstChild("PetsInventory")
-
-    local button = petsInventory
-        and petsInventory:FindFirstChild("Equip Best")
-
-    if not button then
-        return false, "Equip Best button not found"
-    end
-
-    if not button:IsA("TextButton") then
-        return false, "Equip Best is not a TextButton"
-    end
-
-    if not button.Visible or not button.Active then
-        return false, "Equip Best button is not active"
-    end
-
-    if typeof(getconnections) ~= "function" then
-        return false, "getconnections unavailable"
-    end
-
-    local ok, connections = pcall(function()
-        return getconnections(button.Activated)
-    end)
-
-    if not ok or type(connections) ~= "table" then
-        return false, "Could not read button connections"
-    end
-
-    for _, connection in ipairs(connections) do
-        if connection.Enabled and connection.Function then
-            local info
-
-            pcall(function()
-                info = debug.getinfo(connection.Function)
-            end)
-
-            if info and info.source
-                and string.find(
-                    info.source,
-                    "RightManagers",
-                    1,
-                    true
-                ) then
-
-                local called = pcall(connection.Function)
-
-                if called then
-                    return true, "Equip Best clicked"
-                end
-            end
-        end
-    end
-
-    return false, "Equip Best handler not found"
-end
-
-local function UpdateEquipPetUI()
-    if AutoEquipPetEnabled then
-        EquipPetToggle.Text = "AUTO EQUIP PET: ON"
-        EquipPetToggle.BackgroundColor3 = C.Green
-    else
-        EquipPetToggle.Text = "AUTO EQUIP PET: OFF"
-        EquipPetToggle.BackgroundColor3 = C.Red
-    end
-end
-
-EquipPetToggle.MouseButton1Click:Connect(function()
-    AutoEquipPetEnabled = not AutoEquipPetEnabled
-
-    UpdateEquipPetUI()
-
-    if AutoEquipPetEnabled then
-        EquipPetInfo.Text = "Enabled | First click in 5 minutes"
-    else
-        EquipPetInfo.Text = "Auto Equip Pet stopped"
-    end
-
-    RequestSaveConfig()
-end)
-
---========================================================
--- AUTO SLASH - BACKGROUND ONLY
---========================================================
-
-local function ActivateOriginalAuto()
-    if not AutoSlashEnabled then return false end
-    if Player:GetAttribute("SlashAuto") == true then return true end
-    if Activating then return false end
-    if os.clock() - LastActivation < 1.5 then return false end
-    if not GetSword() then return false end
-
-    local hud = PlayerGui:FindFirstChild("SlashGameplayHUD")
-    local root = hud and hud:FindFirstChild("Root")
-    local actions = root and root:FindFirstChild("Actions")
-    local button = actions and actions:FindFirstChild("Auto")
-
-    if not button then return false end
-
-    local ok, connections = pcall(function()
-        return getconnections(button.Activated)
-    end)
-
-    if not ok or not connections then return false end
-
-    Activating = true
-    LastActivation = os.clock()
-
-    local called = false
-
-    for _, connection in ipairs(connections) do
-        if connection.Enabled and connection.Function then
-            local info
-
-            pcall(function()
-                info = debug.getinfo(connection.Function)
-            end)
-
-            if info and info.source
-                and string.find(info.source, "SlashGameplayClient") then
-
-                local success = pcall(connection.Function)
-
-                if success then
-                    called = true
-                    break
-                end
-            end
-        end
-    end
-
-    task.wait(0.5)
-    Activating = false
-
-    return called
-end
-
---========================================================
--- EGG FINDER
---========================================================
-
-local function GetEggFolder()
-    local runtime = Workspace:FindFirstChild("SlashRuntime")
-    return runtime and runtime:FindFirstChild("Eggs")
-end
-
-local function GetEggPosition(egg)
-    if not egg or not egg:IsA("Model") then
-        return nil
-    end
-
-    local bounds = egg:FindFirstChild("EggQueryBounds")
-
-    if bounds and bounds:IsA("BasePart") then
-        return bounds.Position
-    end
-
-    if egg.PrimaryPart then
-        return egg.PrimaryPart.Position
-    end
-
-    local part = egg:FindFirstChildWhichIsA("BasePart", true)
-    return part and part.Position or nil
-end
-
-local function IsValidEgg(egg)
-    if not egg or not egg.Parent or not egg:IsA("Model") then
-        return false
-    end
-
-    if egg:GetAttribute("GenerationEgg") ~= true then
-        return false
-    end
-
-    local hp = tonumber(egg:GetAttribute("Health"))
-    local maxHp = tonumber(egg:GetAttribute("MaxHealth"))
-
-    if not hp or not maxHp or hp <= 0 or maxHp <= 0 then
-        return false
-    end
-
-    local zone = tonumber(egg:GetAttribute("Zone"))
-
-    if not zone or not SelectedZones[zone] then
-        return false
-    end
-
-    return GetEggPosition(egg) ~= nil
-end
-
-local function GetEggDisplayName(egg)
-    return tostring(
-        egg:GetAttribute("EggDisplayName")
-        or egg:GetAttribute("EggType")
-        or egg.Name
-    )
-end
-
-local function FindNearestEgg()
-    local folder = GetEggFolder()
-    if not folder then return nil end
-
-    local char, root = GetCharacter()
-
-    local nearest = nil
-    local nearestDistance = math.huge
-
-    for _, egg in ipairs(folder:GetChildren()) do
-        if IsValidEgg(egg) then
-            local pos = GetEggPosition(egg)
-
-            if pos then
-                local distance = (root.Position - pos).Magnitude
-
-                if distance < nearestDistance then
-                    nearestDistance = distance
-                    nearest = egg
-                end
-            end
-        end
-    end
-
-    return nearest, nearestDistance
-end
-
-local function TeleportToEgg(egg)
-    if not IsValidEgg(egg) then return false end
-
-    local char, root = GetCharacter()
-    local pos = GetEggPosition(egg)
-
-    if not pos then return false end
-
-    root.CFrame = CFrame.new(pos + FarmTeleportOffset)
-
-    return true
-end
-
---========================================================
--- AUTO COLLECT FINDER
---========================================================
-
-local function GetPickupFolder()
-    local runtime = Workspace:FindFirstChild("SlashRuntime")
-    return runtime and runtime:FindFirstChild("Pickups")
-end
-
-local function GetPrompt(reward)
-    if not reward then return nil end
-
-    -- Prompt can be nested differently between distant zones.
-    local logicalRoot = reward:FindFirstChild("SlashPetLogicalRoot", true)
-    if not logicalRoot then return nil end
-
-    local attachment = logicalRoot:FindFirstChild("GroundPickupPrompt", true)
-    if not attachment then return nil end
-
-    local prompt = attachment:FindFirstChild("Collect", true)
-    if prompt and prompt:IsA("ProximityPrompt") then
-        return prompt
-    end
-
-    return nil
-end
-
-local function GetPromptPosition(prompt)
-    if not prompt then return nil end
-
-    -- Prefer the actual ProximityPrompt adornee when available.
-    local adornee = prompt.Parent
-    if prompt.Parent and prompt.Parent:IsA("Attachment") then
-        adornee = prompt.Parent.Parent
-    end
-
-    if adornee and adornee:IsA("BasePart") then
-        return adornee.Position
-    end
-
-    -- Fallback: locate the nearest BasePart above the prompt.
-    local parent = prompt.Parent
-    while parent and parent ~= Workspace do
-        if parent:IsA("BasePart") then
-            return parent.Position
-        end
-        parent = parent.Parent
-    end
-
-    return nil
-end
-
-local function IsValidReward(reward)
-    if not reward or not reward.Parent then
-        return false
-    end
-
-    if reward:GetAttribute("RuntimeActivated") == false then
-        return false
-    end
-
-    if reward:GetAttribute("PreviewOnly") == true then
-        return false
-    end
-
-    local income = ParseIncome(
-        reward:GetAttribute("PetIncomeCash")
-    )
-
-    if not income or income < MinimumIncome then
-        return false
-    end
-
-    local rarity = tostring(
-        reward:GetAttribute("PetRarity") or ""
-    )
-
-    if rarity == "" or SelectedRarities[rarity] ~= true then
-        return false
-    end
-
-    local prompt = GetPrompt(reward)
-
-    -- Không loại pet chỉ vì Prompt đang bị Disabled.
-    if not prompt then
-        return false
-    end
-
-    return GetPromptPosition(prompt) ~= nil
-end
-    
-local function FindBestReward()
-    local folder = GetPickupFolder()
-    if not folder then return nil end
-
-    local char, root = GetCharacter()
-    if not root then return nil end
-
-    -- Choose the closest eligible pickup, not the highest-income pickup
-    -- anywhere on the map. This prevents distant-zone targets taking priority.
-    local best = nil
-    local bestDistance = math.huge
-    local bestIncome = -math.huge
-
-    for _, reward in ipairs(folder:GetChildren()) do
-        if IsValidReward(reward) then
-            local prompt = GetPrompt(reward)
-            local pos = GetPromptPosition(prompt)
-            if pos then
-                local distance = (root.Position - pos).Magnitude
-                local income = tonumber(reward:GetAttribute("PetIncomeCash")) or 0
-
-                if distance < bestDistance
-                    or (math.abs(distance - bestDistance) < 0.01 and income > bestIncome) then
-                    best = reward
-                    bestDistance = distance
-                    bestIncome = income
-                end
-            end
-        end
-    end
-
-    return best
-end
-
-local function GetRewardName(reward)
-    return tostring(
-        reward:GetAttribute("PetDisplayName")
-        or reward:GetAttribute("DisplayName")
-        or reward.Name
-    )
-end
-
---========================================================
--- RETURN HOME
---========================================================
-
-local function ReturnHome()
-    local ok, err = pcall(function()
-        local char, root = GetCharacter()
-
-        if root and root.Parent then
-            root.CFrame = HomeCFrame
-        end
-    end)
-
-    if not ok then
-        warn("[ALEXANDRIA] Return home failed:", err)
-    end
-
-    return ok
-end
-
---========================================================
--- DROP PET + PICKUP AGAIN AT HOME
---========================================================
-
-local function PressDropButton()
-    local carryUI = PlayerGui:FindFirstChild("SlashCarryUI")
-    local button = carryUI and carryUI:FindFirstChild("Drop")
-    local sourceName = "CarryPresentation"
-
-    if not button then
-        local hud = PlayerGui:FindFirstChild("SlashGameplayHUD")
-        local root = hud and hud:FindFirstChild("Root")
-        local actions = root and root:FindFirstChild("Actions")
-
-        button = actions and actions:FindFirstChild("Drop")
-        sourceName = "SlashGameplayClient"
-    end
-
-    if not button or not button:IsA("GuiButton") then
-        warn("[ALEXANDRIA] Drop button not found")
-        return false
-    end
-
-    if typeof(getconnections) ~= "function" then
-        warn("[ALEXANDRIA] getconnections unavailable")
-        return false
-    end
-
-    local ok, connections = pcall(function()
-        return getconnections(button.Activated)
-    end)
-
-    if not ok or type(connections) ~= "table" then
-        return false
-    end
-
-    for _, connection in ipairs(connections) do
-        if connection.Enabled and connection.Function then
-            local info
-
-            pcall(function()
-                info = debug.getinfo(connection.Function)
-            end)
-
-            if info and info.source
-                and string.find(info.source, sourceName, 1, true) then
-
-                local success = pcall(connection.Function)
-
-                if success then
-                    print("[ALEXANDRIA] Drop activated")
-                    return true
-                end
-            end
-        end
-    end
-
-    warn("[ALEXANDRIA] Drop handler not found")
-    return false
-end
-
-local function PickupAnyPetAtHome(previousPickups)
-    local folder = GetPickupFolder()
-
-    if not folder or typeof(fireproximityprompt) ~= "function" then
-        return false
-    end
-
-    local started = os.clock()
-
-    while os.clock() - started < 0.5 do
-        local char, root = GetCharacter()
-
-        if not root then
-            task.wait(0.1)
-            continue
+        if remaining <= 0 then
+            return true
         end
 
-        local nearestPrompt = nil
-        local nearestDistance = math.huge
+        setStatus("Cooldown còn " .. text .. "\nĐang chờ game hồi lượt...")
 
-        for _, reward in ipairs(folder:GetChildren()) do
-            -- Chỉ tìm pet mới xuất hiện sau khi Drop.
-            if not previousPickups[reward] then
-                local prompt = GetPrompt(reward)
-
-                if prompt and prompt.Parent then
-                    local pos = GetPromptPosition(prompt)
-
-                    if pos then
-                        local distance = (root.Position - pos).Magnitude
-
-                        if distance <= 15 and distance < nearestDistance then
-                            nearestPrompt = prompt
-                            nearestDistance = distance
-                        end
-                    end
-                end
-            end
-        end
-
-        if nearestPrompt then
-            CollectInfo.Text = "Picking up dropped pet..."
-
-            local pickupStarted = os.clock()
-
-            while os.clock() - pickupStarted < 5 do
-                if not nearestPrompt.Parent then
-                    return true
-                end
-
- 
-                pcall(function()
-                    fireproximityprompt(nearestPrompt)
-                end)
-
-                task.wait(0.2)
-            end
-
-            if not nearestPrompt.Parent or not nearestPrompt.Enabled then
-                return true
-            end
-        end
-
-        task.wait(0.1)
+        -- Read the game timer again every second.
+        -- Do not assume a fixed 15-minute cooldown.
+        waitSafe(1)
     end
 
     return false
 end
 
---========================================================
--- COLLECT REWARD
---========================================================
+local function getPrompt(boss)
+    return getPath(workspace, boss.promptPath)
+end
 
-local function CollectReward(reward)
-    if not IsValidReward(reward) then
+local function teleportToBoss(boss)
+    local character = LocalPlayer.Character
+    local hrp = character and character:FindFirstChild("HumanoidRootPart")
+
+    if not hrp then
         return false
     end
 
-    if typeof(fireproximityprompt) ~= "function" then
-        CollectInfo.Text = "fireproximityprompt unavailable"
-        return false
-    end
+    hrp.CFrame = CFrame.new(boss.position)
+    return true
+end
 
-    local prompt = GetPrompt(reward)
-    local pos = GetPromptPosition(prompt)
+local function activatePrompt(prompt)
+    if not prompt then return false end
 
-    if not prompt or not pos then
-        CollectInfo.Text = "Collect prompt not found"
-        return false
-    end
-
-    CollectingNow = true
-
-    local char, root = GetCharacter()
-
-    CurrentCollectName = GetRewardName(reward)
-
-    local income = tonumber(
-        reward:GetAttribute("PetIncomeCash")
-    ) or 0
-
-    local rarity = tostring(
-        reward:GetAttribute("PetRarity") or "?"
-    )
-
-    CollectInfo.Text =
-        "Collecting: " .. CurrentCollectName
-        .. " | " .. FormatIncome(income)
-        .. " | " .. rarity
-
-    -- TELEPORT ĐẾN PET
-    root.CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0))
-
-    task.wait(0.1)
-
-    local started = os.clock()
-    local collected = false
-
-    -- NHẶT PET BẰNG CƠ CHẾ GỐC
-    while AutoCollectEnabled
-        and reward.Parent
-        and prompt.Parent
-        and os.clock() - started < 6 do
-
-        local wasEnabled = prompt.Enabled
-
-        local ok, err = pcall(function()
+    if typeof(fireproximityprompt) == "function" then
+        return pcall(function()
             fireproximityprompt(prompt)
         end)
-
-        if not ok then
-            CollectInfo.Text = "Prompt error: " .. tostring(err)
-            break
-        end
-
-        task.wait(CollectCooldown)
-
-        if not reward.Parent then
-            collected = true
-            break
-        end
-
-        if wasEnabled and not prompt.Enabled then
-    collected = true
-    break
-end
     end
 
-    if not reward.Parent then
-        collected = true
-    end
-
-    -- TELEPORT VỀ VỊ TRÍ ĐÃ ĐẶT
-    CollectInfo.Text = "Returning home: " .. CurrentCollectName
-
-    ReturnHome()
-task.wait(1)
-
-local char, root = GetCharacter()
-if root then
-    root.CFrame = HomeCFrame
+    return false
 end
 
-task.wait(0.8)
-
-    if collected then
-        -- LƯU DANH SÁCH PICKUP TRƯỚC KHI DROP
-        local folder = GetPickupFolder()
-        local previousPickups = {}
-
-        if folder then
-            for _, item in ipairs(folder:GetChildren()) do
-                previousPickups[item] = true
-            end
-        end
-
-        -- ẤN NÚT DROP TRÊN GIAO DIỆN
-        CollectInfo.Text = "Dropping pet at home..."
-
-        local dropped = PressDropButton()
-
-        if dropped then
-            -- CHỜ PET RƠI XUỐNG ĐẤT
-            task.wait(0.3)
-
-            -- NHẶT LẠI PET VỪA DROP
-            local pickedAgain = PickupAnyPetAtHome(previousPickups)
-
-            if pickedAgain then
-                CollectInfo.Text =
-                    "Deposited: " .. CurrentCollectName
-                    .. " | " .. FormatIncome(income)
-            else
-                CollectInfo.Text = "Dropped pet - pickup failed"
-            end
-        else
-            CollectInfo.Text = "Drop failed - pet still carried"
-        end
-    else
-        CollectInfo.Text =
-            "Not collected - retry later: " .. CurrentCollectName
-    end
-
-    task.wait(0.2)
-
-    CollectingNow = false
-    CurrentCollectName = "None"
-
-    return collected
-end
---========================================================
--- AUTO COLLECT UI + LOOP
---========================================================
-
-local function UpdateCollectUI()
-    if AutoCollectEnabled then
-        CollectToggle.Text = "AUTO COLLECT: ON"
-        CollectToggle.BackgroundColor3 = C.Green
-    else
-        CollectToggle.Text = "AUTO COLLECT: OFF"
-        CollectToggle.BackgroundColor3 = C.Red
-    end
-end
-
-local FailedRewards = {}
-
-local function StartCollectLoop()
-    if _G.AlexCollectRunning then return end
-
-    _G.AlexCollectRunning = true
-
-    task.spawn(function()
-        while _G.AlexCollectRunning
-            and AutoCollectEnabled
-            and Gui.Parent do
-
-            local parsed = ParseIncome(IncomeBox.Text)
-
-            if parsed then
-                MinimumIncome = parsed
-            end
-
-            local reward = FindBestReward()
-
-            if reward then
-                local lastFailed = FailedRewards[reward]
-
-                if not lastFailed
-                    or os.clock() - lastFailed > 3 then
-
-                    local success = CollectReward(reward)
-
-                    if not success and reward.Parent then
-                        FailedRewards[reward] = os.clock()
-                    else
-                        FailedRewards[reward] = nil
-                    end
-                end
-            else
-                CollectInfo.Text =
-                    "Searching pickup | Min: "
-                    .. FormatIncome(MinimumIncome)
-
-                task.wait(0.1)
-            end
-
-            task.wait(0.05)
-        end
-
-        CollectingNow = false
-        _G.AlexCollectRunning = false
-    end)
-end
-
-CollectToggle.MouseButton1Click:Connect(function()
-    AutoCollectEnabled = not AutoCollectEnabled
-
-    if AutoCollectEnabled then
-        local parsed = ParseIncome(IncomeBox.Text)
-
-        if not parsed then
-            AutoCollectEnabled = false
-            CollectInfo.Text = "Invalid income value!"
-            UpdateCollectUI()
-            return
-        end
-
-        MinimumIncome = parsed
-        BuildRarityRows()
-
-        CollectInfo.Text =
-            "16 rarities loaded | Min: "
-            .. FormatIncome(MinimumIncome)
-
-        StartCollectLoop()
-    else
-        CollectInfo.Text = "Auto Collect stopped"
-        _G.AlexCollectRunning = false
-    end
-
-    UpdateCollectUI()
-    RequestSaveConfig()
-end)
-
-IncomeBox.FocusLost:Connect(function()
-    local parsed = ParseIncome(IncomeBox.Text)
-
-    if parsed then
-        MinimumIncome = parsed
-        CollectInfo.Text =
-            "Minimum: " .. FormatIncome(MinimumIncome)
-
-        RequestSaveConfig()
-    else
-        CollectInfo.Text = "Invalid value. Example: 1B/s"
-    end
-end)
-
---========================================================
--- FARM UI FUNCTIONS
---========================================================
-
-local function SetFarmStatus(text)
-    FarmInfo.Text = text
-end
-
-local function UpdateFarmUI()
-    if AutoFarmEnabled then
-        FarmToggle.Text = "STOP AUTO FARM"
-        FarmToggle.BackgroundColor3 = C.Red
-    else
-        FarmToggle.Text = "START AUTO FARM"
-        FarmToggle.BackgroundColor3 = C.Green
-    end
-end
-
---========================================================
--- AUTO FARM LOOP
---========================================================
-
-local function StartFarmLoop()
-    if _G.AlexFarmRunning then return end
-
-    _G.AlexFarmRunning = true
-
-    task.spawn(function()
-        local lastEquipCheck = 0
-
-        while _G.AlexFarmRunning
-            and AutoFarmEnabled
-            and Gui.Parent do
-
-            if CollectingNow then
-                task.wait(0.25)
-                continue
-            end
-
-            if CountSelectedZones() == 0 then
-                CurrentTargetName = "No zones selected"
-                SetFarmStatus("Select at least one zone!")
-                task.wait(1)
-                continue
-            end
-
-            if os.clock() - lastEquipCheck >= 3 then
-                lastEquipCheck = os.clock()
-                AutoEquipBestSword()
-            end
-
-            if not GetSword() then
-                AutoEquipBestSword()
-                SetFarmStatus("Waiting for sword equip...")
-                task.wait(0.5)
-                continue
-            end
-
-            if not AutoSlashEnabled then
-                AutoSlashEnabled = true
-            end
-
-            if Player:GetAttribute("SlashAuto") ~= true then
-                ActivateOriginalAuto()
-            end
-
-            local egg = FindNearestEgg()
-
-            if not egg then
-                CurrentTargetName = "No egg found"
-                SetFarmStatus("Searching selected zones...")
-                task.wait(1)
-                continue
-            end
-
-            CurrentTargetName = GetEggDisplayName(egg)
-
-            if not TeleportToEgg(egg) then
-                task.wait(0.5)
-                continue
-            end
-
-            local hp = tonumber(
-                egg:GetAttribute("Health")
-            ) or 0
-
-            local maxHp = tonumber(
-                egg:GetAttribute("MaxHealth")
-            ) or 0
-
-            local lastHp = hp
-            local lastDamageTime = os.clock()
-
-            SetFarmStatus("TARGET: " .. CurrentTargetName)
-
-            while _G.AlexFarmRunning
-                and AutoFarmEnabled
-                and egg.Parent do
-
-                if CollectingNow then
-                    task.wait(0.2)
-                    continue
-                end
-
-                if not IsValidEgg(egg) then
-                    break
-                end
-
-                if not GetSword() then
-                    AutoEquipBestSword()
-                    task.wait(0.3)
-                end
-
-                if Player:GetAttribute("SlashAuto") ~= true then
-                    ActivateOriginalAuto()
-                end
-
-                local currentHp =
-                    tonumber(egg:GetAttribute("Health")) or 0
-
-                if currentHp <= 0 then
-                    break
-                end
-
-                if currentHp < lastHp then
-                    lastHp = currentHp
-                    lastDamageTime = os.clock()
-                end
-
-                local char, root = GetCharacter()
-                local eggPos = GetEggPosition(egg)
-
-                if eggPos and not CollectingNow then
-                    local distance =
-                        (root.Position - eggPos).Magnitude
-
-                    if distance > 9 then
-                        root.CFrame = CFrame.new(
-                            eggPos + FarmTeleportOffset
-                        )
-                    end
-                end
-
-                SetFarmStatus(
-                    "BREAKING: " .. CurrentTargetName
-                    .. " | HP: " .. tostring(currentHp)
-                    .. " / " .. tostring(maxHp)
-                )
-
-                if os.clock() - lastDamageTime > NoDamageTimeout then
-                    SetFarmStatus("No damage - searching again")
-                    break
-                end
-
-                task.wait(0.35)
-            end
-
-            if not _G.AlexFarmRunning
-                or not AutoFarmEnabled then
-                break
-            end
-
-            if not egg.Parent
-                or (tonumber(egg:GetAttribute("Health")) or 0) <= 0 then
-
-                SetFarmStatus("EGG DESTROYED - NEXT EGG")
-            end
-
-            CurrentTargetName = "Searching..."
-            task.wait(0.4)
-        end
-
-        _G.AlexFarmRunning = false
-    end)
-end
-
---========================================================
--- FARM TOGGLE
---========================================================
-
-FarmToggle.MouseButton1Click:Connect(function()
-    AutoFarmEnabled = not AutoFarmEnabled
-
-    if AutoFarmEnabled then
-        if CountSelectedZones() == 0 then
-            AutoFarmEnabled = false
-            SetFarmStatus("Select at least one zone first!")
-            UpdateFarmUI()
-            return
-        end
-
-        AutoSlashEnabled = true
-
-        UpdateFarmUI()
-        SetFarmStatus("Finding best sword...")
-
-        task.spawn(function()
-            AutoEquipBestSword()
+local function clickButton(button)
+    if not button then return false end
+
+    if typeof(firesignal) == "function" then
+        return pcall(function()
+            firesignal(button.Activated)
         end)
-
-        StartFarmLoop()
-    else
-        _G.AlexFarmRunning = false
-        CurrentTargetName = "Stopped"
-
-        SetFarmStatus("Auto Farm stopped")
-        UpdateFarmUI()
     end
 
-    RequestSaveConfig()
-end)
-
---========================================================
--- AUTO EQUIP PET LOOP - FIXED
--- ONE PERMANENT LOOP, SAFE ON/OFF TOGGLE
---========================================================
-
-local EquipPetLoopStarted = false
-
-local function StartEquipPetLoop()
-    if EquipPetLoopStarted then
-        return
-    end
-
-    EquipPetLoopStarted = true
-    _G.AlexEquipPetRunning = true
-
-    task.spawn(function()
-        local nextEquipTime = nil
-
-        while _G.AlexEquipPetRunning and Gui.Parent do
-
-            if AutoEquipPetEnabled then
-
-                -- Bắt đầu đếm mới khi vừa bật ON
-                if not nextEquipTime then
-                    nextEquipTime =
-                        os.clock() + AutoEquipPetInterval
-                end
-
-                local remaining = math.max(
-                    0,
-                    math.ceil(nextEquipTime - os.clock())
-                )
-
-                local minutes = math.floor(remaining / 60)
-                local seconds = remaining % 60
-
-                EquipPetInfo.Text = string.format(
-                    "Next equip in: %02d:%02d",
-                    minutes,
-                    seconds
-                )
-
-                -- Đủ 5 phút thì nhấn Equip Best
-                if remaining <= 0 then
-                    EquipPetInfo.Text = "Equipping best pets..."
-
-                    local success, message = ClickEquipBestPet()
-
-                    if success then
-                        EquipPetInfo.Text =
-                            "Best pets equipped | Next in 5 minutes"
-                    else
-                        EquipPetInfo.Text =
-                            "Equip failed: " .. tostring(message)
-                    end
-
-                    -- Đặt lịch lần tiếp theo
-                    nextEquipTime =
-                        os.clock() + AutoEquipPetInterval
-                end
-
-            else
-                -- OFF: hủy bộ đếm hiện tại
-                nextEquipTime = nil
-
-                EquipPetInfo.Text = "Auto Equip Pet is OFF"
-            end
-
-            task.wait(1)
-        end
-
-        EquipPetLoopStarted = false
-        _G.AlexEquipPetRunning = false
-    end)
+    return false
 end
 
---========================================================
--- MINIMIZE
---========================================================
+local function getRaidButton(name)
+    local menu = getRaidMenu()
+    if not menu then return nil end
 
-local minimized = false
+    local wide = menu:FindFirstChild("WideLayout", true)
+    if wide then
+        local button = wide:FindFirstChild(name)
+        if button then return button end
+    end
 
-Min.MouseButton1Click:Connect(function()
-    minimized = not minimized
+    local portrait = menu:FindFirstChild("PortraitLayout", true)
+    if portrait then
+        local button = portrait:FindFirstChild(name, true)
+        if button then return button end
+    end
 
-    Sidebar.Visible = not minimized
-    Content.Visible = not minimized
+    return nil
+end
 
-    Dropdown.Visible = false
-    RarityDropdown.Visible = false
+local function isRaidHudVisible()
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    local hud = pg and pg:FindFirstChild("RaidBossHUD")
+    return hud and hud.Enabled == true
+end
 
-    Main.Size = minimized
-        and UDim2.fromOffset(690, 48)
-        or UDim2.fromOffset(690, 550)
+local function waitForRaidEnd()
+    -- Wait until the raid HUD appears.
+    local appeared = false
+    local startTime = os.clock()
 
-    Min.Text = minimized and "+" or "−"
-end)
+    while alive() and os.clock() - startTime < 60 do
+        if isRaidHudVisible() then
+            appeared = true
+            break
+        end
+        waitSafe(0.5)
+    end
 
---========================================================
--- CLOSE
---========================================================
+    if not appeared then
+        setStatus("Không thấy RaidBossHUD. Kiểm tra lại Start Raid.")
+        return false
+    end
 
-Close.MouseButton1Click:Connect(function()
-    SaveConfig()
+    setStatus("Đang đánh boss...")
 
-    AutoFarmEnabled = false
-    AutoSlashEnabled = false
-    AutoCollectEnabled = false
-    AutoEquipPetEnabled = false
+    -- Wait for the raid HUD to disappear.
+    while alive() do
+        if not isRaidHudVisible() then
+            return true
+        end
+        waitSafe(1)
+    end
 
-    _G.AlexFarmRunning = false
-    _G.AlexSlashRunning = false
-    _G.AlexCollectRunning = false
-    _G.AlexEquipPetRunning = false
+    return false
+end
 
-    CollectingNow = false
+local function runBoss(boss)
+    if not alive() then return false end
 
-_G.Alex13Teleport = nil
-_G.AlexV53Active = nil
-_G.AlexV53Booting = nil
-Gui:Destroy()
-end)
+    setStatus("Kiểm tra cooldown: " .. boss.name)
 
---========================================================
--- AUTO SLASH KEEP ON LOOP
---========================================================
+    -- Read the current server's real cooldown.
+    if not waitCooldown() then return false end
 
+    setStatus("Đang đến " .. boss.name)
+
+    if not teleportToBoss(boss) then
+        setStatus("Không tìm thấy nhân vật.")
+        return false
+    end
+
+    waitSafe(1)
+
+    local prompt = getPrompt(boss)
+    if not prompt then
+        setStatus("Không tìm thấy prompt: " .. boss.name)
+        return false
+    end
+
+    if not prompt.Enabled then
+        setStatus("Prompt đang bị khóa: " .. boss.name)
+        return false
+    end
+
+    setStatus("Đang kích hoạt " .. boss.name)
+
+    if not activatePrompt(prompt) then
+        setStatus("Không kích hoạt được prompt.")
+        return false
+    end
+
+    -- Wait for RaidTeamMenu to open.
+    local menu = getRaidMenu()
+    local deadline = os.clock() + 25
+
+    while alive() and os.clock() < deadline do
+        menu = getRaidMenu()
+        if menu and menu.Enabled then
+            break
+        end
+        waitSafe(0.5)
+    end
+
+    if not alive() then return false end
+
+    if not menu or not menu.Enabled then
+        setStatus("RaidTeamMenu không mở.")
+        return false
+    end
+
+    -- Check cooldown again after opening the menu.
+    if not waitCooldown() then return false end
+
+    setStatus("Đang Equip Best...")
+    local equip = getRaidButton("EquipBest")
+
+    if not clickButton(equip) then
+        setStatus("Không bấm được Equip Best.")
+        return false
+    end
+
+    waitSafe(1)
+
+    setStatus("Đang Start Raid...")
+    local start = getRaidButton("StartRaid")
+
+    if not clickButton(start) then
+        setStatus("Không bấm được Start Raid.")
+        return false
+    end
+
+    if not waitForRaidEnd() then
+        return false
+    end
+
+    setStatus(boss.name .. " đã kết thúc. Đọc cooldown mới...")
+    waitSafe(2)
+
+    return alive()
+end
+
+-- MAIN LOOP
 task.spawn(function()
-    while _G.AlexSlashRunning and Gui.Parent do
-        if AutoSlashEnabled then
-            if Player:GetAttribute("SlashAuto") ~= true then
-                ActivateOriginalAuto()
+    waitSafe(2)
+
+    while alive() do
+        for _, boss in ipairs(bosses) do
+            if not alive() then break end
+
+            local ok = runBoss(boss)
+
+            if not ok then
+                if alive() then
+                    setStatus("Tạm dừng do không thể tiếp tục.")
+                end
+                return
             end
         end
 
-        task.wait(1)
+        if alive() then
+            setStatus("Đã chạy hết 2 boss. Bắt đầu vòng tiếp theo...")
+            waitSafe(3)
+        end
     end
 end)
-
---========================================================
--- INIT
---========================================================
-
-IncomeBox.Text = FormatIncome(MinimumIncome)
-
-BuildRarityRows()
-UpdateZoneRows()
-UpdateZoneSummary()
-UpdateFarmUI()
-UpdateCollectUI()
-UpdateEquipPetUI()
-ShowPage("Farm")
-
---========================================================
--- AUTO RESTORE FARM / COLLECT
---========================================================
-
-if AutoFarmEnabled then
-    if CountSelectedZones() > 0 then
-        UpdateFarmUI()
-        SetFarmStatus("Restoring Auto Farm...")
-        StartFarmLoop()
-    else
-        AutoFarmEnabled = false
-        UpdateFarmUI()
-    end
-end
-
-if AutoCollectEnabled then
-    local parsed = ParseIncome(IncomeBox.Text)
-
-    if parsed then
-        MinimumIncome = parsed
-        UpdateCollectUI()
-        StartCollectLoop()
-    else
-        AutoCollectEnabled = false
-        UpdateCollectUI()
-    end
-end
-
---========================================================
--- START AUTO EQUIP PET LOOP
--- ALWAYS RUNNING, TOGGLE CONTROLS THE TIMER
---========================================================
-
-StartEquipPetLoop()
-
--- SAVE INITIAL RESTORED STATE
-RequestSaveConfig()
-
-print("====================================")
-_G.AlexV53Active = true
-_G.AlexV53Booting = nil
-print("[ALEXANDRIA] V5.3 FULL READY")
-print("[ALEXANDRIA] AUTO LOAD CONFIG READY")
-print("[ALEXANDRIA] AUTO SAVE CONFIG READY")
-print("[ALEXANDRIA] FARM UI READY")
-print("[ALEXANDRIA] AUTO EQUIP BEST SWORD READY")
-print("[ALEXANDRIA] AUTO EQUIP BEST PET TIMER READY")
-print("[ALEXANDRIA] AUTO SLASH BACKGROUND READY")
-print("[ALEXANDRIA] AUTO COLLECT READY")
-print("[ALEXANDRIA] CONFIG FILE: " .. ConfigFile)
-print("====================================")
