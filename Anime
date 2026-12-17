@@ -1,4 +1,5 @@
--- AUTO RAID: STEAM COLOSSUS + DRAGON TEMPEST
+-- AUTO RAID: STEAM COLOSSUS -> DRAGON TEMPEST
+-- AUTO START ON EXECUTE
 -- AUTO EXECUTE ON SERVER HOP (DELTA)
 
 local AUTO_EXECUTE_URL = "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/Anime"
@@ -13,411 +14,240 @@ if type(QueueTeleport) == "function" then
     end)
 end
 
--- SERVICES
 local Players = game:GetService("Players")
+local Player = Players.LocalPlayer
 local CoreGui = game:GetService("CoreGui")
-local LocalPlayer = Players.LocalPlayer
 
--- CONFIG
-local GUI_NAME = "AutoRaidFull"
-local running = true
-local destroyed = false
-local currentAction = "Đang khởi động..."
-
--- REMOVE OLD GUI
 pcall(function()
-    local old = CoreGui:FindFirstChild(GUI_NAME)
+    local old = CoreGui:FindFirstChild("AutoRaidFull")
     if old then old:Destroy() end
 end)
 
--- GUI
-local gui = Instance.new("ScreenGui")
-gui.Name = GUI_NAME
-gui.ResetOnSpawn = false
-gui.Parent = CoreGui
+local Running = false
+local Stopped = false
 
-local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(260, 145)
-frame.Position = UDim2.new(0.5, -130, 0.5, -72)
-frame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
-frame.BorderSizePixel = 0
-frame.Parent = gui
-
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 10)
-corner.Parent = frame
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -15, 0, 30)
-title.Position = UDim2.fromOffset(8, 5)
-title.BackgroundTransparency = 1
-title.Text = "AUTO RAID BOSS"
-title.TextColor3 = Color3.fromRGB(255, 210, 70)
-title.TextSize = 17
-title.Font = Enum.Font.GothamBold
-title.Parent = frame
-
-local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -20, 0, 48)
-status.Position = UDim2.fromOffset(10, 38)
-status.BackgroundColor3 = Color3.fromRGB(38, 38, 45)
-status.TextColor3 = Color3.new(1, 1, 1)
-status.TextSize = 13
-status.Font = Enum.Font.Gotham
-status.TextWrapped = true
-status.Text = "Đang khởi động..."
-status.Parent = frame
-
-local statusCorner = Instance.new("UICorner")
-statusCorner.CornerRadius = UDim.new(0, 6)
-statusCorner.Parent = status
-
-local stopButton = Instance.new("TextButton")
-stopButton.Size = UDim2.fromOffset(110, 32)
-stopButton.Position = UDim2.fromOffset(12, 98)
-stopButton.BackgroundColor3 = Color3.fromRGB(180, 55, 55)
-stopButton.Text = "STOP"
-stopButton.TextColor3 = Color3.new(1, 1, 1)
-stopButton.TextSize = 14
-stopButton.Font = Enum.Font.GothamBold
-stopButton.Parent = frame
-
-local closeButton = Instance.new("TextButton")
-closeButton.Size = UDim2.fromOffset(110, 32)
-closeButton.Position = UDim2.fromOffset(138, 98)
-closeButton.BackgroundColor3 = Color3.fromRGB(65, 65, 75)
-closeButton.Text = "X"
-closeButton.TextColor3 = Color3.new(1, 1, 1)
-closeButton.TextSize = 14
-closeButton.Font = Enum.Font.GothamBold
-closeButton.Parent = frame
-
-local function setStatus(text)
-    currentAction = text
-    if status and status.Parent then
-        status.Text = text
-    end
-end
-
-stopButton.MouseButton1Click:Connect(function()
-    running = false
-    setStatus("Đã STOP - không chạy tiếp.")
-end)
-
-closeButton.MouseButton1Click:Connect(function()
-    running = false
-    destroyed = true
-    gui:Destroy()
-end)
-
--- BOSS CONFIG
-local bosses = {
-    {
-        name = "STEAM COLOSSUS",
-        promptPath = {
-            "RaidArena",
-            "RaidStartZone",
-            "PromptPart",
-            "FightPrompt"
-        },
-        position = Vector3.new(-243, 405, 6549)
-    },
-    {
-        name = "DRAGON TEMPEST",
-        promptPath = {
-            "StormCave_Zone",
-            "DragonTempestStart",
-            "DragonFightPrompt"
-        },
-        position = Vector3.new(-221.85, 303.5, -6961.42)
-    }
+local RaidPositions = {
+    Steam = Vector3.new(-243, 405, 6549),
+    Dragon = Vector3.new(-221.85, 303.5, -6961.42)
 }
 
-local function alive()
-    return running and not destroyed and gui.Parent ~= nil
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "AutoRaidFull"
+GUI.ResetOnSpawn = false
+GUI.Parent = CoreGui
+
+local Frame = Instance.new("Frame", GUI)
+Frame.Size = UDim2.fromOffset(270, 165)
+Frame.Position = UDim2.new(0.5, -135, 0.5, -82)
+Frame.BackgroundColor3 = Color3.fromRGB(25,25,25)
+Frame.Active = true
+Frame.Draggable = true
+
+local function makeButton(name, text, x, width, callback)
+    local b = Instance.new("TextButton", Frame)
+    b.Name = name
+    b.Text = text
+    b.Position = UDim2.fromOffset(x, 42)
+    b.Size = UDim2.fromOffset(width, 38)
+    b.BackgroundColor3 = Color3.fromRGB(55,55,55)
+    b.TextColor3 = Color3.new(1,1,1)
+    b.TextSize = 14
+    b.MouseButton1Click:Connect(callback)
+    return b
 end
 
-local function waitSafe(seconds)
-    local finish = os.clock() + seconds
-    while alive() and os.clock() < finish do
-        task.wait(0.25)
+local Title = Instance.new("TextLabel", Frame)
+Title.Size = UDim2.new(1,0,0,32)
+Title.BackgroundTransparency = 1
+Title.Text = "AUTO RAID BOSS"
+Title.TextColor3 = Color3.new(1,1,1)
+Title.TextSize = 17
+
+local Status = Instance.new("TextLabel", Frame)
+Status.Position = UDim2.fromOffset(8, 88)
+Status.Size = UDim2.new(1,-16,0,55)
+Status.BackgroundTransparency = 1
+Status.TextColor3 = Color3.fromRGB(255,220,100)
+Status.TextWrapped = true
+Status.TextSize = 13
+Status.Text = "Đang khởi động..."
+
+local function setStatus(s)
+    if Status and Status.Parent then
+        Status.Text = s
     end
-    return alive()
 end
 
-local function getPath(root, path)
-    local obj = root
-    for _, name in ipairs(path) do
-        if not obj then return nil end
+local function getCharacter()
+    local c = Player.Character or Player.CharacterAdded:Wait()
+    return c, c:WaitForChild("HumanoidRootPart")
+end
+
+local function teleport(pos)
+    local _, hrp = getCharacter()
+    hrp.CFrame = CFrame.new(pos)
+    task.wait(2)
+end
+
+local function getPrompt(path)
+    local obj = workspace
+    for name in string.gmatch(path, "[^%.]+") do
         obj = obj:FindFirstChild(name)
+        if not obj then return nil end
     end
     return obj
 end
 
-local function getRaidMenu()
-    local pg = LocalPlayer:FindFirstChild("PlayerGui")
-    if not pg then return nil end
-    return pg:FindFirstChild("RaidTeamMenu")
+local function activatePrompt(path)
+    local prompt = getPrompt(path)
+    if not prompt or not prompt:IsA("ProximityPrompt") then
+        setStatus("Không tìm thấy prompt: " .. path)
+        return false
+    end
+
+    if typeof(fireproximityprompt) == "function" then
+        local ok = pcall(fireproximityprompt, prompt)
+        task.wait(2)
+        return ok
+    end
+
+    setStatus("Executor không hỗ trợ fireproximityprompt")
+    return false
 end
 
-local function getRaidStatus()
-    local menu = getRaidMenu()
-    if not menu then return nil end
+local function clickRaidButtons()
+    local playerGui = Player:WaitForChild("PlayerGui")
+    local menu = playerGui:WaitForChild("RaidTeamMenu", 10)
 
-    local panel = menu:FindFirstChild("Panel", true)
-    if not panel then return nil end
-
-    local label = panel:FindFirstChild("Status")
-    if label and label:IsA("TextLabel") then
-        return label.Text
+    if not menu then
+        setStatus("Không thấy RaidTeamMenu")
+        return false
     end
 
-    return nil
-end
-
--- Parse cooldown
-local function parseCooldown(text)
-    if type(text) ~= "string" then return nil end
-
-    local hours, mins, secs =
-        text:match("[Nn]ext raid available in%s*(%d+):(%d+):(%d+)")
-
-    if hours and mins and secs then
-        return tonumber(hours) * 3600
-            + tonumber(mins) * 60
-            + tonumber(secs)
+    local deadline = os.clock() + 20
+    while os.clock() < deadline and not Stopped do
+        if menu.Enabled then break end
+        task.wait(0.25)
     end
 
-    local minutes, seconds =
-        text:match("[Nn]ext raid available in%s*(%d+):(%d+)")
+    if Stopped then return false end
 
-    if minutes and seconds then
-        return tonumber(minutes) * 60 + tonumber(seconds)
+    if not menu.Enabled then
+        setStatus("RaidTeamMenu chưa mở")
+        return false
     end
 
-    return nil
-end
+    local panel = menu:FindFirstChild("SafeCanvas")
+    panel = panel and panel:FindFirstChild("Panel")
+    panel = panel and panel:FindFirstChild("WideLayout")
 
--- CHỈ SỬA HÀM NÀY: cooldown chờ tối đa 1 phút
-local function waitCooldown()
-    local text = getRaidStatus()
-    local remaining = parseCooldown(text)
-
-    if not remaining or remaining <= 0 then
-        return true
+    if not panel then
+        setStatus("Không tìm thấy WideLayout")
+        return false
     end
 
-    for i = 60, 1, -1 do
-        if not alive() then
-            return false
-        end
+    local equip = panel:FindFirstChild("EquipBest")
+    local start = panel:FindFirstChild("StartRaid")
 
-        setStatus("Đang chờ cooldown: " .. i .. " giây")
+    if equip and equip:IsA("GuiButton") then
+        pcall(function()
+            firesignal(equip.Activated)
+        end)
         task.wait(1)
     end
 
-    return alive()
-end
+    if Stopped then return false end
 
-local function getPrompt(boss)
-    return getPath(workspace, boss.promptPath)
-end
-
-local function teleportToBoss(boss)
-    local character = LocalPlayer.Character
-    local hrp = character and character:FindFirstChild("HumanoidRootPart")
-
-    if not hrp then
-        return false
-    end
-
-    hrp.CFrame = CFrame.new(boss.position)
-    return true
-end
-
-local function activatePrompt(prompt)
-    if not prompt then return false end
-
-    if typeof(fireproximityprompt) == "function" then
-        return pcall(function()
-            fireproximityprompt(prompt)
+    if start and start:IsA("GuiButton") then
+        pcall(function()
+            firesignal(start.Activated)
         end)
+        task.wait(3)
+        return true
     end
 
+    setStatus("Không tìm thấy Start Raid")
     return false
 end
 
-local function clickButton(button)
-    if not button then return false end
+local function doSteam()
+    setStatus("Teleport Steam Colossus...")
+    teleport(RaidPositions.Steam)
+    if Stopped then return end
 
-    if typeof(firesignal) == "function" then
-        return pcall(function()
-            firesignal(button.Activated)
-        end)
+    setStatus("Kích hoạt Fight Steam...")
+    if not activatePrompt("RaidArena.RaidStartZone.PromptPart.FightPrompt") then
+        return
     end
+    if Stopped then return end
 
-    return false
+    clickRaidButtons()
 end
 
-local function getRaidButton(name)
-    local menu = getRaidMenu()
-    if not menu then return nil end
+local function doDragon()
+    setStatus("Teleport Dragon Tempest...")
+    teleport(RaidPositions.Dragon)
+    if Stopped then return end
 
-    local wide = menu:FindFirstChild("WideLayout", true)
-    if wide then
-        local button = wide:FindFirstChild(name)
-        if button then return button end
+    setStatus("Kích hoạt Dragon Fight...")
+    if not activatePrompt("StormCave_Zone.DragonTempestStart.DragonFightPrompt") then
+        return
     end
+    if Stopped then return end
 
-    local portrait = menu:FindFirstChild("PortraitLayout", true)
-    if portrait then
-        local button = portrait:FindFirstChild(name, true)
-        if button then return button end
-    end
-
-    return nil
+    clickRaidButtons()
 end
 
-local function isRaidHudVisible()
-    local pg = LocalPlayer:FindFirstChild("PlayerGui")
-    local hud = pg and pg:FindFirstChild("RaidBossHUD")
-    return hud and hud.Enabled == true
-end
+local function startAutoRaid()
+    if Running then return end
 
-local function waitForRaidEnd()
-    local appeared = false
-    local startTime = os.clock()
+    Running = true
+    Stopped = false
 
-    while alive() and os.clock() - startTime < 60 do
-        if isRaidHudVisible() then
-            appeared = true
-            break
-        end
-        waitSafe(0.5)
-    end
+    task.spawn(function()
+        while Running and not Stopped do
+            doSteam()
+            if Stopped then break end
 
-    if not appeared then
-        setStatus("Không thấy RaidBossHUD. Kiểm tra lại Start Raid.")
-        return false
-    end
+            setStatus("Chờ hoàn tất Steam Colossus...")
+            task.wait(10)
+            if Stopped then break end
 
-    setStatus("Đang đánh boss...")
+            doDragon()
+            if Stopped then break end
 
-    while alive() do
-        if not isRaidHudVisible() then
-            return true
-        end
-        waitSafe(1)
-    end
-
-    return false
-end
-
-local function runBoss(boss)
-    if not alive() then return false end
-
-    setStatus("Kiểm tra cooldown: " .. boss.name)
-
-    if not waitCooldown() then return false end
-
-    setStatus("Đang đến " .. boss.name)
-
-    if not teleportToBoss(boss) then
-        setStatus("Không tìm thấy nhân vật.")
-        return false
-    end
-
-    waitSafe(1)
-
-    local prompt = getPrompt(boss)
-    if not prompt then
-        setStatus("Không tìm thấy prompt: " .. boss.name)
-        return false
-    end
-
-    if not prompt.Enabled then
-        setStatus("Prompt đang bị khóa: " .. boss.name)
-        return false
-    end
-
-    setStatus("Đang kích hoạt " .. boss.name)
-
-    if not activatePrompt(prompt) then
-        setStatus("Không kích hoạt được prompt.")
-        return false
-    end
-
-    -- Wait for RaidTeamMenu to open
-    local menu = getRaidMenu()
-    local deadline = os.clock() + 25
-
-    while alive() and os.clock() < deadline do
-        menu = getRaidMenu()
-        if menu and menu.Enabled then
-            break
-        end
-        waitSafe(0.5)
-    end
-
-    if not alive() then return false end
-
-    if not menu or not menu.Enabled then
-        setStatus("RaidTeamMenu không mở.")
-        return false
-    end
-
-    -- Check cooldown again after opening menu
-    if not waitCooldown() then return false end
-
-    setStatus("Đang Equip Best...")
-    local equip = getRaidButton("EquipBest")
-
-    if not clickButton(equip) then
-        setStatus("Không bấm được Equip Best.")
-        return false
-    end
-
-    waitSafe(1)
-
-    setStatus("Đang Start Raid...")
-    local start = getRaidButton("StartRaid")
-
-    if not clickButton(start) then
-        setStatus("Không bấm được Start Raid.")
-        return false
-    end
-
-    if not waitForRaidEnd() then
-        return false
-    end
-
-    setStatus(boss.name .. " đã kết thúc. Đọc cooldown mới...")
-    waitSafe(2)
-
-    return alive()
-end
-
--- MAIN LOOP
-task.spawn(function()
-    waitSafe(2)
-
-    while alive() do
-        for _, boss in ipairs(bosses) do
-            if not alive() then break end
-
-            local ok = runBoss(boss)
-
-            if not ok then
-                if alive() then
-                    setStatus("Tạm dừng do không thể tiếp tục.")
-                end
-                return
+            local finish = os.clock() + 60
+            while os.clock() < finish and Running and not Stopped do
+                local remain = math.ceil(finish - os.clock())
+                setStatus(
+                    "Chờ hồi lượt: " ..
+                    math.floor(remain / 60) ..
+                    " phút " .. (remain % 60) .. " giây"
+                )
+                task.wait(1)
             end
         end
 
-        if alive() then
-            setStatus("Đã chạy hết 2 boss. Bắt đầu vòng tiếp theo...")
-            waitSafe(3)
-        end
-    end
+        Running = false
+        setStatus("Đã dừng Auto Raid")
+    end)
+end
+
+makeButton("Start", "START", 8, 78, function()
+    startAutoRaid()
 end)
+
+makeButton("Stop", "STOP", 96, 78, function()
+    Stopped = true
+    Running = false
+    setStatus("Đang dừng...")
+end)
+
+makeButton("Close", "X", 184, 78, function()
+    Stopped = true
+    Running = false
+    GUI:Destroy()
+end)
+
+-- TỰ START NGAY KHI CHẠY SCRIPT
+task.defer(startAutoRaid)
