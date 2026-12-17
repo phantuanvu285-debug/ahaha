@@ -23,11 +23,11 @@ local LocalPlayer = Players.LocalPlayer
 local GUI_NAME = "AutoRaidFull"
 local running = true
 local destroyed = false
-local currentAction = "Đang khởi động..."
 
 -- REMOVE OLD GUI
 pcall(function()
-    CoreGui:FindFirstChild(GUI_NAME):Destroy()
+    local old = CoreGui:FindFirstChild(GUI_NAME)
+    if old then old:Destroy() end
 end)
 
 -- GUI
@@ -93,7 +93,6 @@ closeButton.Font = Enum.Font.GothamBold
 closeButton.Parent = frame
 
 local function setStatus(text)
-    currentAction = text
     if status and status.Parent then
         status.Text = text
     end
@@ -139,86 +138,44 @@ end
 
 local function waitSafe(seconds)
     local finish = os.clock() + seconds
+
     while alive() and os.clock() < finish do
         task.wait(0.25)
     end
+
+    return alive()
+end
+
+-- COOLDOWN: 1 MINUTE
+local function waitCooldown()
+    for i = 60, 1, -1 do
+        if not alive() then
+            return false
+        end
+
+        setStatus("Cooldown: " .. i .. " giây")
+        task.wait(1)
+    end
+
     return alive()
 end
 
 local function getPath(root, path)
     local obj = root
+
     for _, name in ipairs(path) do
         if not obj then return nil end
         obj = obj:FindFirstChild(name)
     end
+
     return obj
 end
 
 local function getRaidMenu()
     local pg = LocalPlayer:FindFirstChild("PlayerGui")
     if not pg then return nil end
+
     return pg:FindFirstChild("RaidTeamMenu")
-end
-
-local function getRaidStatus()
-    local menu = getRaidMenu()
-    if not menu then return nil end
-
-    local panel = menu:FindFirstChild("Panel", true)
-    if not panel then return nil end
-
-    local label = panel:FindFirstChild("Status")
-    if label and label:IsA("TextLabel") then
-        return label.Text
-    end
-
-    return nil
-end
-
--- Parse "Next raid available in 11:24"
-local function parseCooldown(text)
-    if type(text) ~= "string" then return nil end
-
-    local minutes, seconds =
-        text:match("[Nn]ext raid available in%s*(%d+):(%d+)")
-
-    if minutes and seconds then
-        return tonumber(minutes) * 60 + tonumber(seconds)
-    end
-
-    local hours, mins, secs =
-        text:match("[Nn]ext raid available in%s*(%d+):(%d+):(%d+)")
-
-    if hours and mins and secs then
-        return tonumber(hours) * 3600
-            + tonumber(mins) * 60
-            + tonumber(secs)
-    end
-
-    return nil
-end
-
-local function waitCooldown()
-    while alive() do
-        local text = getRaidStatus()
-        local remaining = parseCooldown(text)
-
-        if not remaining then
-            return true
-        end
-
-        if remaining <= 0 then
-            return true
-        end
-
-        setStatus("Cooldown còn " .. text .. "\nĐang chờ game hồi lượt...")
-
-        -- Read the game timer again every second.
-        -- Do not assume a fixed 15-minute cooldown.
-        waitSafe(1)
-    end
-
-    return false
 end
 
 local function getPrompt(boss)
@@ -229,9 +186,7 @@ local function teleportToBoss(boss)
     local character = LocalPlayer.Character
     local hrp = character and character:FindFirstChild("HumanoidRootPart")
 
-    if not hrp then
-        return false
-    end
+    if not hrp then return false end
 
     hrp.CFrame = CFrame.new(boss.position)
     return true
@@ -266,12 +221,14 @@ local function getRaidButton(name)
     if not menu then return nil end
 
     local wide = menu:FindFirstChild("WideLayout", true)
+
     if wide then
         local button = wide:FindFirstChild(name)
         if button then return button end
     end
 
     local portrait = menu:FindFirstChild("PortraitLayout", true)
+
     if portrait then
         local button = portrait:FindFirstChild(name, true)
         if button then return button end
@@ -283,11 +240,11 @@ end
 local function isRaidHudVisible()
     local pg = LocalPlayer:FindFirstChild("PlayerGui")
     local hud = pg and pg:FindFirstChild("RaidBossHUD")
+
     return hud and hud.Enabled == true
 end
 
 local function waitForRaidEnd()
-    -- Wait until the raid HUD appears.
     local appeared = false
     local startTime = os.clock()
 
@@ -296,21 +253,22 @@ local function waitForRaidEnd()
             appeared = true
             break
         end
+
         waitSafe(0.5)
     end
 
     if not appeared then
-        setStatus("Không thấy RaidBossHUD. Kiểm tra lại Start Raid.")
+        setStatus("Không thấy RaidBossHUD.")
         return false
     end
 
     setStatus("Đang đánh boss...")
 
-    -- Wait for the raid HUD to disappear.
     while alive() do
         if not isRaidHudVisible() then
             return true
         end
+
         waitSafe(1)
     end
 
@@ -320,9 +278,8 @@ end
 local function runBoss(boss)
     if not alive() then return false end
 
-    setStatus("Kiểm tra cooldown: " .. boss.name)
+    setStatus("Đang chờ 1 phút: " .. boss.name)
 
-    -- Read the current server's real cooldown.
     if not waitCooldown() then return false end
 
     setStatus("Đang đến " .. boss.name)
@@ -335,6 +292,7 @@ local function runBoss(boss)
     waitSafe(1)
 
     local prompt = getPrompt(boss)
+
     if not prompt then
         setStatus("Không tìm thấy prompt: " .. boss.name)
         return false
@@ -352,15 +310,17 @@ local function runBoss(boss)
         return false
     end
 
-    -- Wait for RaidTeamMenu to open.
+    -- WAIT RAID MENU
     local menu = getRaidMenu()
     local deadline = os.clock() + 25
 
     while alive() and os.clock() < deadline do
         menu = getRaidMenu()
+
         if menu and menu.Enabled then
             break
         end
+
         waitSafe(0.5)
     end
 
@@ -371,10 +331,8 @@ local function runBoss(boss)
         return false
     end
 
-    -- Check cooldown again after opening the menu.
-    if not waitCooldown() then return false end
-
     setStatus("Đang Equip Best...")
+
     local equip = getRaidButton("EquipBest")
 
     if not clickButton(equip) then
@@ -385,6 +343,7 @@ local function runBoss(boss)
     waitSafe(1)
 
     setStatus("Đang Start Raid...")
+
     local start = getRaidButton("StartRaid")
 
     if not clickButton(start) then
@@ -396,13 +355,11 @@ local function runBoss(boss)
         return false
     end
 
-    setStatus(boss.name .. " đã kết thúc. Đọc cooldown mới...")
-    waitSafe(2)
-
+    setStatus(boss.name .. " đã kết thúc.")
     return alive()
 end
 
--- MAIN LOOP
+-- MAIN LOOP: AUTO START
 task.spawn(function()
     waitSafe(2)
 
@@ -421,7 +378,7 @@ task.spawn(function()
         end
 
         if alive() then
-            setStatus("Đã chạy hết 2 boss. Bắt đầu vòng tiếp theo...")
+            setStatus("Hoàn thành 2 boss. Bắt đầu vòng mới...")
             waitSafe(3)
         end
     end
