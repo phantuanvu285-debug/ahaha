@@ -271,6 +271,11 @@ local lastCollectTime = 0
 local RetryPet = nil
 local MinIncome = 0
 
+-- ZONE KEEP ALIVE
+local ZoneKeepAliveDistance = 500
+local ZoneKeepAliveInterval = 2
+local LastZoneKeepAlive = 0
+
 --==================================================
 -- AUTO SAVE / AUTO LOAD CONFIG
 --==================================================
@@ -1531,13 +1536,20 @@ local function returnCarriedPet(pet)
     end
 
     local function markFarmResume()
-        if pet then
-            EquipPending = true
-            if FarmEnabled and ActiveFarmZone and SelectedZones[ActiveFarmZone] then
-                FarmNeedsResume = true
-            end
-        end
+    if pet then
+        EquipPending = true
     end
+
+    -- Luon danh dau can quay lai zone dang farm,
+    -- ke ca khi RetryPet/pet dang nil.
+    if FarmEnabled
+    and ActiveFarmZone
+    and SelectedZones[ActiveFarmZone] then
+        FarmNeedsResume = true
+        currentTarget = nil
+        print("[AUTO FARM] Da danh dau quay lai zone:", ActiveFarmZone)
+    end
+end
 
     if not Player:GetAttribute("Carry") then
         RetryPet = nil
@@ -1862,6 +1874,50 @@ end
 local root = getRoot()
 if not root then
     return activeZone
+end
+
+--==================================================
+-- ZONE KEEP ALIVE
+-- NEU BI DAY VE RETURN POSITION / ROI KHOI ZONE
+-- TU DONG TELEPORT LAI ZONE DANG FARM
+--==================================================
+
+if activeZone and SelectedZones[activeZone] then
+    local zonePosition = ZonePositions[activeZone]
+
+    if zonePosition then
+        local now = os.clock()
+
+        if now - LastZoneKeepAlive >= ZoneKeepAliveInterval then
+            LastZoneKeepAlive = now
+
+            local distance = (root.Position - zonePosition).Magnitude
+
+            if distance > ZoneKeepAliveDistance then
+                print(
+                    "[AUTO FARM] Phat hien roi zone:",
+                    activeZone,
+                    "| Distance:",
+                    math.floor(distance)
+                )
+
+                currentTarget = nil
+
+                local loaded = loadZone(activeZone)
+
+                if loaded then
+                    ActiveFarmZone = activeZone
+                    FarmNeedsResume = false
+
+                    print("[AUTO FARM] Da quay lai zone:", activeZone)
+                else
+                    warn("[AUTO FARM] Chua quay lai duoc:", activeZone)
+                end
+
+                return activeZone
+            end
+        end
+    end
 end
 
 --==================================================
