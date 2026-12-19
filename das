@@ -14,7 +14,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CoreGui = game:GetService("CoreGui")
 local UIS = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
-local TeleportService = game:GetService("TeleportService")
 
 --==================================================
 -- AUTO EXECUTE ON SERVER HOP (DELTA)
@@ -259,19 +258,18 @@ local SelectedEggs = {
 
 local FarmEnabled = false
 local CollectEnabled = false
-local AutoClaimEnabled = false
-local PlaytimeRejoinTriggered = false
 local AutoFarmKeepAlive = false
 local Running = true
 local CollectBusy = false
 
 local currentTarget = nil
 local currentZoneIndex = 0
+local ActiveFarmZone = nil
+local FarmNeedsResume = false
 local FailedPets = {}
 local lastCollectTime = 0
 local RetryPet = nil
 local MinIncome = 0
-local FarmNeedsResume = false
 
 --==================================================
 -- AUTO SAVE / AUTO LOAD CONFIG
@@ -297,8 +295,7 @@ MinIncome = MinIncome,
 FarmEnabled = FarmEnabled,
 CollectEnabled = CollectEnabled,
 AutoSaveEnabled = AutoSaveEnabled,
-AutoLoadEnabled = AutoLoadEnabled,
-AutoClaimEnabled = AutoClaimEnabled
+AutoLoadEnabled = AutoLoadEnabled
 }
 
 local ok, err = pcall(function()
@@ -363,9 +360,6 @@ if type(data.AutoLoadEnabled) == "boolean" then
 AutoLoadEnabled = data.AutoLoadEnabled
 end
 
-if type(data.AutoClaimEnabled) == "boolean" then
-AutoClaimEnabled = data.AutoClaimEnabled
-end
 
 if startup and not AutoLoadEnabled then
 print("[CONFIG] Auto Load dang OFF - bo qua nap config")
@@ -949,6 +943,8 @@ currentTarget = nil
 
 if FarmEnabled then
 currentZoneIndex = 0
+ActiveFarmZone = nil
+FarmNeedsResume = false
 end
 
 task.spawn(function()
@@ -1049,12 +1045,6 @@ UDim2.new(0,276,0,92),
 Color3.fromRGB(35,105,155)
 )
 
-local autoClaimBtn = makeButton(
-settingsPanel,"AUTO CLAIM PLAYTIME: OFF",
-UDim2.new(0,502,0,38),
-UDim2.new(0,14,0,202),
-Color3.fromRGB(75,75,85)
-)
 
 local saveNowBtn = makeButton(
 settingsPanel,"SAVE NOW",
@@ -1099,10 +1089,6 @@ autoLoadBtn.BackgroundColor3 = AutoLoadEnabled
 and Color3.fromRGB(35,105,155)
 or Color3.fromRGB(75,75,85)
 
-autoClaimBtn.Text = AutoClaimEnabled and "AUTO CLAIM PLAYTIME: ON" or "AUTO CLAIM PLAYTIME: OFF"
-autoClaimBtn.BackgroundColor3 = AutoClaimEnabled
-and Color3.fromRGB(25,135,90)
-or Color3.fromRGB(75,75,85)
 
 end
 
@@ -1115,336 +1101,6 @@ updateToggleButtons()
 updateSettingsButtons()
 end
 
-
---==================================================
--- AUTO CLAIM PLAYTIME
--- Hidden Remote claim first; fallback to opening the
--- Playtime Gifts panel and activating the visible button.
---==================================================
-
-local PlaytimeThresholds = {120, 300, 600, 900, 1200, 1800}
-
-local function getPlaytimeInfo()
-    local callOK, serverOK, info = pcall(function()
-        return AskRemote:InvokeServer("PlaytimeInfo")
-    end)
-
-    if not callOK or serverOK ~= true or type(info) ~= "table" then
-        return nil
-    end
-
-    return info
-end
-
-local function isPlaytimeClaimed(info, index)
-    if type(info) ~= "table" or type(info.claimed) ~= "table" then
-        return false
-    end
-
-    return info.claimed[index] == true
-        or info.claimed[tostring(index)] == true
-end
-
-local function getPlaytimeElapsed()
-    local started = Player:GetAttribute("PlaytimeStart")
-    if type(started) ~= "number" then
-        return 0
-    end
-
-    local ok, now = pcall(function()
-        return workspace:GetServerTimeNow()
-    end)
-
-    if not ok or type(now) ~= "number" then
-        return 0
-    end
-
-    return math.max(0, now - started)
-end
-
-local function activatePlaytimeButton(button, verifyFn)
-    if not button or not button:IsA("GuiButton") then
-        return false
-    end
-
-    local function verified()
-        if type(verifyFn) ~= "function" then
-            return false
-        end
-        local ok, result = pcall(verifyFn)
-        return ok and result == true
-    end
-
-    -- Thu su kien click chuot truoc, sau do kiem tra hanh dong co xay ra khong.
-    if type(firesignal) == "function" then
-        local ok = pcall(function()
-            firesignal(button.MouseButton1Click)
-        end)
-        if ok then
-            for _ = 1, 10 do
-                task.wait(0.1)
-                if verified() then
-                    return true
-                end
-            end
-        end
-
-        -- Chi thu Activated neu MouseButton1Click chua tao ra ket qua mong doi.
-        ok = pcall(function()
-            firesignal(button.Activated)
-        end)
-        if ok then
-            for _ = 1, 10 do
-                task.wait(0.1)
-                if verified() then
-                    return true
-                end
-            end
-        end
-    end
-
-    -- Fallback cuoi cung.
-    pcall(function()
-        button:Activate()
-    end)
-
-    for _ = 1, 10 do
-        task.wait(0.1)
-        if verified() then
-            return true
-        end
-    end
-
-    return false
-end
-
-local function getPlaytimeGui()
-    local playerGui = Player:FindFirstChild("PlayerGui")
-    if not playerGui then
-        return nil
-    end
-
-    local root = playerGui:FindFirstChild("PlaytimeGifts")
-    if not root then
-        return nil
-    end
-
-    local panel = root:FindFirstChild("Playtime")
-    local openHolder = root:FindFirstChild("PlaytimeBtn")
-    local openButton = openHolder and openHolder:FindFirstChild("Btn")
-
-    return root, panel, openButton
-end
-
-local function openPlaytimeRewards()
-    local root, panel, openButton = getPlaytimeGui()
-    if not root or not panel or not openButton then
-        warn("[AUTO CLAIM] Khong tim thay PlaytimeGifts / PlaytimeBtn.Btn")
-        return nil, nil
-    end
-
-    if not panel.Visible then
-        print("[AUTO CLAIM] Dang bam mo tab Playtime...")
-        local opened = activatePlaytimeButton(openButton, function()
-            return panel.Visible
-        end)
-
-        if not opened and not panel.Visible then
-            warn("[AUTO CLAIM] Da thu bam nut mo nhung tab van chua hien")
-            return root, panel
-        end
-    end
-
-    -- Doi UI render xong truoc khi tim nut Claim.
-    for _ = 1, 20 do
-        if panel.Visible then
-            break
-        end
-        task.wait(0.1)
-    end
-
-    if not panel.Visible then
-        warn("[AUTO CLAIM] Tab Playtime chua mo duoc")
-        return root, panel
-    end
-
-    print("[AUTO CLAIM] Tab Playtime da mo")
-    return root, panel
-end
-
-local function tryPlaytimeGuiClaim(index)
-    local root, panel = openPlaytimeRewards()
-    if not root or not panel or not panel.Visible then
-        return false
-    end
-
-    local claimButton
-    for _ = 1, 40 do
-        local body = panel:FindFirstChild("Body")
-        local frame = body and body:FindFirstChild("Frame")
-        local gift = frame and frame:FindFirstChild("Gift" .. index)
-        claimButton = gift and gift:FindFirstChild("Claim")
-
-        if claimButton and claimButton.Visible and claimButton.Active then
-            break
-        end
-        task.wait(0.25)
-    end
-
-    if not claimButton or not claimButton.Visible or not claimButton.Active then
-        warn("[AUTO CLAIM] Gift" .. index .. " chua co nut Claim hien/Active - chua du thoi gian hoac chua san sang")
-        return false
-    end
-
-    print("[AUTO CLAIM] Dang bam Gift" .. index .. ".Claim...")
-    local clicked = activatePlaytimeButton(claimButton, function()
-        local latestInfo = getPlaytimeInfo()
-        return isPlaytimeClaimed(latestInfo, index)
-    end)
-
-    -- Kiem tra lai server, khong dua vao viec firesignal tra ve khong loi.
-    for _ = 1, 20 do
-        task.wait(0.25)
-        local latestInfo = getPlaytimeInfo()
-        if isPlaytimeClaimed(latestInfo, index) then
-            print("[AUTO CLAIM] SERVER XAC NHAN DA NHAN MOC:", index)
-            if panel.Visible then
-                task.wait(5)
-                local header = panel:FindFirstChild("Header")
-                local closeButton = header and header:FindFirstChild("Close")
-                if closeButton then
-                    activatePlaytimeButton(closeButton, function()
-                        return not panel.Visible
-                    end)
-                end
-            end
-            return true
-        end
-    end
-
-    local latestInfo = getPlaytimeInfo()
-    if isPlaytimeClaimed(latestInfo, index) then
-        return true
-    end
-
-    if not clicked then
-        warn("[AUTO CLAIM] Khong kich hoat duoc nut Claim moc:", index)
-    else
-        warn("[AUTO CLAIM] Da thu bam Claim nhung server chua xac nhan moc:", index)
-    end
-
-    -- Khong tu dong dong bang khi claim that bai de nguoi dung co the kiem tra.
-    return false
-end
-
-local function claimPlaytimeReward(index)
-    local beforeInfo = getPlaytimeInfo()
-    if isPlaytimeClaimed(beforeInfo, index) then
-        return true, false
-    end
-
-    -- Open the Playtime Gifts tab first, then press the actual Claim button.
-    -- The hidden remote-only attempt is intentionally removed because this
-    -- game may require its reward panel to be opened before the claim is accepted.
-    local guiSuccess = false
-    pcall(function()
-        guiSuccess = tryPlaytimeGuiClaim(index)
-    end)
-
-    if guiSuccess then
-        print("[AUTO CLAIM] Da mo tab va nhan moc Playtime:", index)
-        return true, true
-    end
-
-    -- One final direct verification/retry in case the server accepted the GUI
-    -- click slightly later than the first response.
-    task.wait(0.5)
-    local finalInfo = getPlaytimeInfo()
-    if isPlaytimeClaimed(finalInfo, index) then
-        print("[AUTO CLAIM] Da xac minh moc Playtime:", index)
-        return true, true
-    end
-
-    warn("[AUTO CLAIM] Chua nhan duoc moc:", index)
-    return false
-end
-
-local function rejoinAfterFinalPlaytimeClaim()
-    if PlaytimeRejoinTriggered then
-        return
-    end
-
-    PlaytimeRejoinTriggered = true
-    print("[AUTO CLAIM] Da nhan moc 30 phut. Dang rejoin...")
-    saveConfig()
-    task.wait(1.5)
-
-    local ok, err = pcall(function()
-        TeleportService:Teleport(game.PlaceId, Player)
-    end)
-
-    if not ok then
-        warn("[AUTO CLAIM] Teleport loi, thu lai:", err)
-        pcall(function()
-            TeleportService:Teleport(game.PlaceId)
-        end)
-    end
-end
-
-autoClaimBtn.MouseButton1Click:Connect(function()
-    AutoClaimEnabled = not AutoClaimEnabled
-    updateSettingsButtons()
-    scheduleSave()
-
-    configStatus.Text = AutoClaimEnabled
-        and "Auto Claim Playtime da bat."
-        or "Auto Claim Playtime da tat."
-end)
-
-task.spawn(function()
-    while Running and gui.Parent do
-        if AutoClaimEnabled then
-            local ok, err = pcall(function()
-                local info = getPlaytimeInfo()
-                if not info then
-                    return
-                end
-
-                local elapsed = getPlaytimeElapsed()
-
-                for index, requiredSeconds in ipairs(PlaytimeThresholds) do
-                    if not Running or not AutoClaimEnabled then
-                        break
-                    end
-
-                    if elapsed >= requiredSeconds
-                    and not isPlaytimeClaimed(info, index) then
-                        local claimed, newlyClaimed = claimPlaytimeReward(index)
-
-                        if claimed then
-                            info = getPlaytimeInfo() or info
-
-                            if index == 6 and newlyClaimed then
-                                rejoinAfterFinalPlaytimeClaim()
-                                break
-                            end
-                        end
-
-                        task.wait(0.35)
-                    end
-                end
-            end)
-
-            if not ok then
-                warn("[AUTO CLAIM] LOOP ERROR:", err)
-            end
-
-            task.wait(3)
-        else
-            task.wait(0.5)
-        end
-    end
-end)
 
 
 local function showSettings(show)
@@ -1870,64 +1526,55 @@ end
 --==================================================
 
 local function returnCarriedPet(pet)
-if pet then
-RetryPet = pet
-end
-
-if not Player:GetAttribute("Carry") then
-    RetryPet = nil
-
     if pet then
-        EquipPending = true
-        FarmNeedsResume = true
+        RetryPet = pet
     end
 
-    return pet ~= nil
-end
-
-while Running and Player:GetAttribute("Carry") do
-local root = getRoot()
-
-if not root then    
-    task.wait(0.15)    
-    continue    
-end    
-
-root.CFrame = CFrame.new(ReturnPosition)    
-task.wait(0.25)    
-
-if not Player:GetAttribute("Carry") then
-    RetryPet = nil
-
-    if pet then
-        EquipPending = true
-        FarmNeedsResume = true
+    local function markFarmResume()
+        if pet then
+            EquipPending = true
+            if FarmEnabled and ActiveFarmZone and SelectedZones[ActiveFarmZone] then
+                FarmNeedsResume = true
+            end
+        end
     end
 
-    return true
-end    
-
-pcall(function()    
-    DropRemote:FireServer()    
-end)    
-
-if waitForCarry(false,0.5) then
-    RetryPet = nil
-
-    if pet then
-        EquipPending = true
-        FarmNeedsResume = true
+    if not Player:GetAttribute("Carry") then
+        RetryPet = nil
+        markFarmResume()
+        return pet ~= nil
     end
 
-    return true
-end
+    while Running and Player:GetAttribute("Carry") do
+        local root = getRoot()
+        if not root then
+            task.wait(0.15)
+            continue
+        end
 
-task.wait(0.2)
+        root.CFrame = CFrame.new(ReturnPosition)
+        task.wait(0.25)
 
-end
+        if not Player:GetAttribute("Carry") then
+            RetryPet = nil
+            markFarmResume()
+            return true
+        end
 
-return false
+        pcall(function()
+            DropRemote:FireServer()
+        end)
 
+        if waitForCarry(false, 0.5) then
+            RetryPet = nil
+            markFarmResume()
+            return true
+        end
+
+        task.wait(0.2)
+    end
+
+    return false
 end
 
 --==================================================
@@ -2169,29 +1816,43 @@ end
 
 local function farmStep(activeZone)
 if not FarmEnabled then
-    return activeZone
-end
-
--- SAU KHI THA PET: QUAY LAI ZONE FARM
-if FarmNeedsResume then
-    FarmNeedsResume = false
-    currentTarget = nil
-
-    if activeZone and SelectedZones[activeZone] then
-        print("[AUTO FARM] Pet da tha - dang quay lai zone:", activeZone)
-
-        local loaded = loadZone(activeZone)
-        if not loaded then
-            FarmNeedsResume = true
-            return nil
-        end
-
-        return activeZone
-    end
+return activeZone
 end
 
 if Player:GetAttribute("Carry") then
 return activeZone
+end
+
+-- Resume lai dung zone dang farm truoc khi di tiep.
+if FarmNeedsResume then
+    currentTarget = nil
+
+    local resumeZone = ActiveFarmZone
+
+    if not resumeZone or not SelectedZones[resumeZone] then
+        resumeZone = activeZone
+    end
+
+    if not resumeZone or not SelectedZones[resumeZone] then
+        resumeZone = nextSelectedZone()
+    end
+
+    if resumeZone and SelectedZones[resumeZone] then
+        print("[AUTO FARM] Dang quay lai zone:", resumeZone)
+        local loaded = loadZone(resumeZone)
+
+        if loaded then
+            ActiveFarmZone = resumeZone
+            FarmNeedsResume = false
+            print("[AUTO FARM] Da quay lai farm:", resumeZone)
+            return resumeZone
+        else
+            FarmNeedsResume = true
+            return nil
+        end
+    else
+        FarmNeedsResume = false
+    end
 end
 
 if CollectEnabled and findPet() then
@@ -2200,7 +1861,7 @@ end
 
 local root = getRoot()
 if not root then
-return activeZone
+    return activeZone
 end
 
 --==================================================
@@ -2327,8 +1988,11 @@ else
         and not RetryPet    
         and not EquipPending    
         and FarmEnabled then    
+            activeZone = farmStep(activeZone)
 
-            activeZone = farmStep(activeZone)    
+            if activeZone and SelectedZones[activeZone] then
+                ActiveFarmZone = activeZone
+            end
         end    
     end    
 end    
@@ -2415,4 +2079,4 @@ end
 
 end)
 
-print("AUTO STOMP + AUTO COLLECT + AUTO EQUIP + AUTO CLAIM PLAYTIME + CONFIG + EGG FILTER READY")
+print("AUTO STOMP + AUTO COLLECT + AUTO EQUIP + CONFIG + EGG FILTER READY")
