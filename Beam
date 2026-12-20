@@ -1,704 +1,260 @@
---========================================================
--- AUTO EGG FARM V1 - SLAM TELEPORT METHOD
--- ZONE 1-3: ORIGINAL DIRECT TELEPORT
--- ZONE 4-15: ZONESTAGE + SAFETELEPORT + REQUESTAREA
--- AUTO SHOOT + SINGLE ZONE
---========================================================
+
+--==================================================
+-- AUTO ROLL CONVEYOR + AUTO COLLECT TOKEN
+-- + AUTO SELL + AUTO CLAIM ONLINE
+-- + AUTO SAVE / AUTO LOAD CONFIG
+-- RECTANGLE UI | TWO COLUMNS
+-- COLLECT WAIT 0.5 | SELL WAIT 5 MINUTES
+-- AUTO DETECT PLAYER PLOT
+-- AUTO CLAIM 12 ONLINE REWARDS
+--==================================================
 
 local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
 local CoreGui = game:GetService("CoreGui")
 local UIS = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+local P = Players.LocalPlayer
 
-local Player = Players.LocalPlayer
-local ZonesFolder = Workspace:WaitForChild("Map"):WaitForChild("Wild")
+local CONFIG_FILE = "AutoRollConveyor_Config.json"
 
-local Zones = {
-    "Forest","Desert","Snowy","Candy","Swamp",
-    "Ocean","Volcano","Blossom","Fantasy","PlanetX",
-    "PirateCove","Galaxy","Graveyard","FairyCastle","Olympus"
+local targets = {
+    "EastBlue", "Alabasta", "Skypiea", "Foxy",
+    "Water7", "ThrillerBark", "StrawHat", "Sabaody",
+    "ImpelDown", "Marineford", "Blackbeard", "GrandTreasure"
 }
 
---========================================================
--- ZONE STAGE - TỌA ĐỘ ĐÃ SCAN
---========================================================
-
-local ZoneStage = {
-    Candy       = Vector3.new(0.42,39.81,-565.28),
-    Swamp       = Vector3.new(5.82,39.86,-853.07),
-    Ocean       = Vector3.new(-7.35,38.74,-1167.27),
-    Volcano     = Vector3.new(7.09,39.27,-1523.72),
-    Blossom     = Vector3.new(6.65,38.52,-1931.10),
-    Fantasy     = Vector3.new(3.46,33.40,-4761.01),
-    PlanetX     = Vector3.new(0.65,67.84,-2945.09),
-    PirateCove  = Vector3.new(3.14,37.55,-6236.51),
-    Galaxy      = Vector3.new(-24.77,40.00,-2422.51),
-    Graveyard   = Vector3.new(1.57,100.20,-3533.77),
-    FairyCastle = Vector3.new(0.01,38.17,-4102.15),
-    Olympus     = Vector3.new(0.96,75.69,-5461.47)
-}
-
-local SelectedZone = "Forest"
-local Running = false
-local CurrentTarget = nil
-local ToolFx = nil
-local LastStageTime = {}
-
---========================================================
--- GET TOOLFX
---========================================================
-
-local function GetToolFx()
-    local gui = Player:WaitForChild("PlayerGui"):FindFirstChild("SAPGui")
-    if not gui then return nil end
-
-    local autoShoot = gui:FindFirstChild("AutoShoot")
-    local button = autoShoot and autoShoot:FindFirstChild("Button")
-
-    if not button or not getconnections then return nil end
-
-    local ok, connections = pcall(function()
-        return getconnections(button.MouseButton1Click)
-    end)
-
-    if not ok or not connections then return nil end
-
-    for _, connection in ipairs(connections) do
-        if connection.Function then
-            local success, upvalues = pcall(function()
-                return debug.getupvalues(connection.Function)
-            end)
-
-            if success and upvalues then
-                local candidate = upvalues[3]
-
-                if type(candidate) == "table"
-                    and type(candidate.auto) == "function"
-                    and type(candidate.setAuto) == "function" then
-                    return candidate
-                end
-            end
-        end
-    end
-
-    return nil
-end
-
-ToolFx = GetToolFx()
-
-local function SetAutoShoot(state)
-    if not ToolFx then
-        ToolFx = GetToolFx()
-    end
-
-    if not ToolFx then return false end
-
-    return pcall(function()
-        ToolFx.setAuto(state)
-    end)
-end
-
-local function IsAutoShoot()
-    if not ToolFx then
-        ToolFx = GetToolFx()
-    end
-
-    if not ToolFx then return false end
-
-    local ok, result = pcall(function()
-        return ToolFx.auto()
-    end)
-
-    return ok and result == true
-end
-
---========================================================
--- CHARACTER - GIỐNG MẪU ALEXANDRIA
---========================================================
-
-local function getCharacter()
-    return Player.Character
-end
-
-local function getHRP()
-    local character = getCharacter()
-    return character and character:FindFirstChild("HumanoidRootPart")
-end
-
-local function clearVelocity(root)
-    if not root then return end
-
-    pcall(function()
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = Vector3.zero
-        root.Velocity = Vector3.zero
-        root.RotVelocity = Vector3.zero
-    end)
-end
-
---========================================================
--- SAFE TELEPORT - COPY CƠ CHẾ MẪU
---========================================================
-
-local function safeTeleport(destination)
-    if not destination then return false end
-
-    local character = getCharacter()
-    local root = getHRP()
-
-    if not character or not root then return false end
-
-    local wasAnchored = root.Anchored
-    clearVelocity(root)
-
-    local success = pcall(function()
-        character:PivotTo(destination)
-    end)
-
-    task.wait(0.15)
-
-    character = getCharacter()
-    root = getHRP()
-
-    if root and root.Parent then
-        pcall(function()
-            root.Anchored = wasAnchored
-        end)
-
-        clearVelocity(root)
-    end
-
-    if not success or not root then
-        return false
-    end
-
-    return (root.Position - destination.Position).Magnitude <= 30
-end
-
---========================================================
--- REQUEST AREA - GIỐNG MẪU
---========================================================
-
-local function requestArea(position)
-    if not position then return end
-
-    pcall(function()
-        Player:RequestStreamAroundAsync(position,3)
-    end)
-end
-
---========================================================
--- EGG HELPERS
---========================================================
-
-local function getEggPart(egg)
-    if not egg then return nil end
-
-    if egg:IsA("BasePart") then
-        return egg
-    end
-
-    if egg:IsA("Model") and egg.PrimaryPart then
-        return egg.PrimaryPart
-    end
-
-    return egg:FindFirstChildWhichIsA("BasePart",true)
-end
-
-local function getEggPos(egg)
-    if not egg or not egg.Parent then return nil end
-
-    local ok, cf = pcall(function()
-        return egg:GetPivot()
-    end)
-
-    if ok and cf then
-        return cf.Position
-    end
-
-    local part = getEggPart(egg)
-    return part and part.Position
-end
-
-local function getZoneEggs(zoneName)
-    local results = {}
-
-    for _, egg in ipairs(ZonesFolder:GetChildren()) do
-        if egg:IsA("Model") then
-            local zone = egg:GetAttribute("Zone")
-            local eggName = egg:GetAttribute("EggName")
-            local hp = tonumber(egg:GetAttribute("HP"))
-
-            if zone == zoneName
-                and type(eggName) == "string"
-                and eggName ~= ""
-                and hp and hp > 0
-                and getEggPart(egg) then
-
-                table.insert(results,egg)
-            end
-        end
-    end
-
-    return results
-end
-
-local function findNearestEgg(zoneName)
-    local root = getHRP()
-    if not root then return nil end
-
-    local eggs = getZoneEggs(zoneName)
-    local nearest
-    local nearestDistance = math.huge
-
-    for _, egg in ipairs(eggs) do
-        local pos = getEggPos(egg)
-
-        if pos then
-            local distance = (root.Position-pos).Magnitude
-
-            if distance < nearestDistance then
-                nearestDistance = distance
-                nearest = egg
-            end
-        end
-    end
-
-    return nearest, nearestDistance
-end
-
---========================================================
--- SAFE EGG POSITION - GIỐNG MẪU
---========================================================
-
-local function getSafeEggCFrame(egg)
-    if not egg or not egg.Parent then return nil end
-
-    local pos = getEggPos(egg)
-    if not pos then return nil end
-
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-
-    local exclude = {egg}
-    local character = getCharacter()
-
-    if character then
-        table.insert(exclude,character)
-    end
-
-    params.FilterDescendantsInstances = exclude
-
-    local result = Workspace:Raycast(
-        pos+Vector3.new(0,35,0),
-        Vector3.new(0,-120,0),
-        params
-    )
-
-    local targetY = result and result.Position.Y+4.5 or pos.Y+6
-    local targetPosition = Vector3.new(pos.X,targetY,pos.Z)
-
-    local root = getHRP()
-    local rotation = root and root.CFrame.Rotation or CFrame.identity
-
-    return CFrame.new(targetPosition)*rotation
-end
-
---========================================================
--- ZONE STAGE - ADAPT TỪ MẪU ALEXANDRIA
---========================================================
-
-local function getStagePosition(zoneName)
-    return ZoneStage[zoneName]
-end
-
-local function stageZone(zoneName)
-    if not Running then return false end
-
-    local now = os.clock()
-
-    if LastStageTime[zoneName]
-        and now-LastStageTime[zoneName] < 1.5 then
-        return false
-    end
-
-    LastStageTime[zoneName] = now
-
-    local position = getStagePosition(zoneName)
-
-    if not position then
-        return false
-    end
-
-    -- BƯỚC 1: TELEPORT TỚI ĐIỂM TRUNG GIAN
-    local success = safeTeleport(CFrame.new(position))
-
-    if not success then
-        return false
-    end
-
-    -- BƯỚC 2: REQUEST STREAM BẤT ĐỒNG BỘ
-    task.spawn(requestArea,position)
-
-    -- BƯỚC 3: CHỜ ZONE LOAD, QUÉT TRỨNG LIÊN TỤC
-    local start = os.clock()
-
-    repeat
-        task.wait(0.05)
-
-        if not Running then
-            return false
-        end
-
-        local eggs = getZoneEggs(zoneName)
-
-        if #eggs > 0 then
-            return true
-        end
-
-    until os.clock()-start >= 8 or not Running
-
-    return #getZoneEggs(zoneName) > 0
-end
-
---========================================================
--- ORIGINAL TELEPORT - ZONE 1-3
---========================================================
-
-local function originalTeleportToEgg(egg)
-    local root = getHRP()
-
-    if not root or not egg or not egg.Parent then
-        return false
-    end
-
-    local part = getEggPart(egg)
-    if not part then return false end
-
-    local eggPosition = part.Position
-    local targetPosition = eggPosition+Vector3.new(0,0,8)
-
-    local success = pcall(function()
-        root.CFrame = CFrame.lookAt(targetPosition,eggPosition)
-    end)
-
-    if not success then return false end
-
-    local camera = Workspace.CurrentCamera
-
-    if camera then
-        pcall(function()
-            camera.CFrame = CFrame.lookAt(
-                camera.CFrame.Position,
-                eggPosition
-            )
-        end)
-    end
-
-    return true
-end
-
---========================================================
--- TELEPORT TO EGG
---========================================================
-
-local function teleportToEgg(egg)
-    if not egg or not egg.Parent then return false end
-
-    local root = getHRP()
-    if not root then return false end
-
-    local zoneIndex = table.find(Zones,SelectedZone) or 1
-
-    -- ZONE 1-3: GIỮ NGUYÊN TELEPORT CŨ
-    if zoneIndex <= 3 then
-        return originalTeleportToEgg(egg)
-    end
-
-    local eggPos = getEggPos(egg)
-    if not eggPos then return false end
-
-    local distance = (root.Position-eggPos).Magnitude
-
-    -- ZONE 4-15: NẾU QUÁ XA THÌ STAGE TRƯỚC
-    if distance > 500 then
-        if not stageZone(SelectedZone) then
-            return false
-        end
-
-        task.wait(0.1)
-
-        -- Quét lại trứng sau khi stage/load zone
-        local newEgg = findNearestEgg(SelectedZone)
-
-        if newEgg then
-            egg = newEgg
-        elseif not egg.Parent then
-            return false
-        end
-    end
-
-    -- TELEPORT TỚI TRỨNG BẰNG SAFE EGG CFRAME
-    local targetCFrame = getSafeEggCFrame(egg)
-    if not targetCFrame then return false end
-
-    return safeTeleport(targetCFrame)
-end
-
---========================================================
--- FARM LOOP
---========================================================
-
-local function FarmLoop()
-    while Running do
-        if not IsAutoShoot() then
-            SetAutoShoot(true)
-        end
-
-        local egg = findNearestEgg(SelectedZone)
-
-        if egg then
-            CurrentTarget = egg
-
-            local success = teleportToEgg(egg)
-
-            if success then
-                local lastHP = tonumber(egg:GetAttribute("HP")) or 0
-                local lastChange = os.clock()
-
-                while Running and egg.Parent do
-                    if not IsAutoShoot() then
-                        SetAutoShoot(true)
-                    end
-
-                    local hp = tonumber(egg:GetAttribute("HP")) or 0
-
-                    if hp <= 0 then
-                        break
-                    end
-
-                    if hp ~= lastHP then
-                        lastHP = hp
-                        lastChange = os.clock()
-                    end
-
-                    -- HP KHÔNG GIẢM: CĂN LẠI VỊ TRÍ
-                    if os.clock()-lastChange >= 8 then
-                        teleportToEgg(egg)
-                        lastChange = os.clock()
-                    end
-
-                    task.wait(0.25)
-                end
-            else
-                task.wait(0.5)
-            end
-
-            CurrentTarget = nil
-            task.wait(0.3)
-        else
-            -- Zone 4-15: nếu chưa có trứng được stream thì stage
-            local zoneIndex = table.find(Zones,SelectedZone) or 1
-
-            if zoneIndex >= 4 then
-                stageZone(SelectedZone)
-            end
-
-            task.wait(0.5)
-        end
-    end
-end
-
---========================================================
--- GUI
---========================================================
-
-local old = CoreGui:FindFirstChild("AutoEggFarmV1")
+local old = CoreGui:FindFirstChild("AutoRollConveyor")
 if old then old:Destroy() end
 
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "AutoEggFarmV1"
-ScreenGui.ResetOnSpawn = false
+local selected = {}
+local running = false
+local generation = 0
 
-pcall(function()
-    ScreenGui.Parent = gethui()
-end)
+local collectEnabled = false
+local collectBusy = false
+local collectGeneration = 0
+local collectedParts = {}
+local COLLECT_WAIT = 0.5
 
-if not ScreenGui.Parent then
-    ScreenGui.Parent = CoreGui
+local sellEnabled = false
+local sellGeneration = 0
+local SELL_INTERVAL = 300
+
+local claimEnabled = false
+local claimGeneration = 0
+local claimBusy = {}
+local CLAIM_CHECK_INTERVAL = 0.5
+
+local configLoaded = false
+local saveQueued = false
+
+-- AUTO EXECUTE ON SERVER HOP (DELTA)
+local AUTO_EXECUTE_URL = "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/Beam"
+
+local QueueTeleport = queue_on_teleport or queueonteleport
+
+if type(QueueTeleport) == "function" then
+    pcall(function()
+        QueueTeleport(
+            'loadstring(game:HttpGet("' .. AUTO_EXECUTE_URL .. '"))()'
+        )
+    end)
+end
+--==================================================
+-- CONFIG SYSTEM
+--==================================================
+
+local function hasFileFunctions()
+    return type(writefile) == "function"
+        and type(readfile) == "function"
+        and type(isfile) == "function"
 end
 
-local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(310,355)
-Main.Position = UDim2.new(0.5,-155,0.5,-177)
-Main.BackgroundColor3 = Color3.fromRGB(24,25,32)
-Main.BorderSizePixel = 0
-Main.Active = true
-Main.Parent = ScreenGui
+local function getConfig()
+    local chestList = {}
 
-Instance.new("UICorner",Main).CornerRadius = UDim.new(0,10)
+    for _, key in ipairs(targets) do
+        chestList[key] = selected[key] == true
+    end
 
-local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1,-50,0,42)
-Title.Position = UDim2.fromOffset(12,0)
-Title.BackgroundTransparency = 1
-Title.Text = "AUTO EGG FARM V1"
-Title.TextColor3 = Color3.new(1,1,1)
-Title.TextSize = 17
-Title.Font = Enum.Font.GothamBold
-Title.TextXAlignment = Enum.TextXAlignment.Left
-Title.Parent = Main
+    return {
+        Version = 1,
+        Selected = chestList,
+        AutoRoll = running,
+        AutoCollect = collectEnabled,
+        AutoSell = sellEnabled,
+        AutoClaim = claimEnabled
+    }
+end
 
-local Close = Instance.new("TextButton")
-Close.Size = UDim2.fromOffset(35,30)
-Close.Position = UDim2.new(1,-42,0,6)
-Close.Text = "X"
-Close.TextColor3 = Color3.new(1,1,1)
-Close.BackgroundColor3 = Color3.fromRGB(170,45,45)
-Close.Font = Enum.Font.GothamBold
-Close.TextSize = 14
-Close.Parent = Main
+local function saveConfig()
+    if not hasFileFunctions() then
+        return false, "EXECUTOR KHÔNG HỖ TRỢ FILE"
+    end
 
-Instance.new("UICorner",Close).CornerRadius = UDim.new(0,6)
+    local success, result = pcall(function()
+        local data = HttpService:JSONEncode(getConfig())
+        writefile(CONFIG_FILE, data)
+    end)
 
-local ZoneLabel = Instance.new("TextLabel")
-ZoneLabel.Size = UDim2.new(1,-20,0,25)
-ZoneLabel.Position = UDim2.fromOffset(10,48)
-ZoneLabel.BackgroundTransparency = 1
-ZoneLabel.Text = "SELECT ZONE"
-ZoneLabel.TextColor3 = Color3.fromRGB(190,190,200)
-ZoneLabel.Font = Enum.Font.GothamBold
-ZoneLabel.TextSize = 13
-ZoneLabel.TextXAlignment = Enum.TextXAlignment.Left
-ZoneLabel.Parent = Main
+    if success then
+        return true, "ĐÃ LƯU CONFIG"
+    end
 
-local ZoneButton = Instance.new("TextButton")
-ZoneButton.Size = UDim2.new(1,-20,0,36)
-ZoneButton.Position = UDim2.fromOffset(10,76)
-ZoneButton.BackgroundColor3 = Color3.fromRGB(43,45,57)
-ZoneButton.Text = "ZONE: Forest ▼"
-ZoneButton.TextColor3 = Color3.new(1,1,1)
-ZoneButton.Font = Enum.Font.GothamBold
-ZoneButton.TextSize = 13
-ZoneButton.Parent = Main
+    return false, tostring(result)
+end
 
-Instance.new("UICorner",ZoneButton).CornerRadius = UDim.new(0,6)
+local function queueSave()
+    if not configLoaded or saveQueued then return end
 
-local ZoneList = Instance.new("ScrollingFrame")
-ZoneList.Size = UDim2.new(1,-20,0,150)
-ZoneList.Position = UDim2.fromOffset(10,116)
-ZoneList.BackgroundColor3 = Color3.fromRGB(34,35,45)
-ZoneList.BorderSizePixel = 0
-ZoneList.ScrollBarThickness = 4
-ZoneList.Visible = false
-ZoneList.CanvasSize = UDim2.fromOffset(0,#Zones*32)
-ZoneList.Parent = Main
+    saveQueued = true
 
-Instance.new("UICorner",ZoneList).CornerRadius = UDim.new(0,6)
-
-local ListLayout = Instance.new("UIListLayout")
-ListLayout.Padding = UDim.new(0,2)
-ListLayout.Parent = ZoneList
-
-for index,zone in ipairs(Zones) do
-    local button = Instance.new("TextButton")
-    button.Size = UDim2.new(1,-5,0,30)
-    button.BackgroundColor3 = Color3.fromRGB(48,50,63)
-    button.Text = "ZONE "..index.." - "..zone
-    button.TextColor3 = Color3.new(1,1,1)
-    button.Font = Enum.Font.Gotham
-    button.TextSize = 13
-    button.Parent = ZoneList
-
-    button.MouseButton1Click:Connect(function()
-        if Running then return end
-
-        SelectedZone = zone
-        ZoneButton.Text = "ZONE: "..zone.." ▼"
-        ZoneList.Visible = false
+    task.delay(0.25, function()
+        saveQueued = false
+        saveConfig()
     end)
 end
 
-ZoneButton.MouseButton1Click:Connect(function()
-    ZoneList.Visible = not ZoneList.Visible
-end)
-
-local Start = Instance.new("TextButton")
-Start.Size = UDim2.new(1,-20,0,40)
-Start.Position = UDim2.fromOffset(10,275)
-Start.BackgroundColor3 = Color3.fromRGB(35,145,85)
-Start.Text = "START AUTO FARM"
-Start.TextColor3 = Color3.new(1,1,1)
-Start.Font = Enum.Font.GothamBold
-Start.TextSize = 14
-Start.Parent = Main
-
-Instance.new("UICorner",Start).CornerRadius = UDim.new(0,6)
-
-local Status = Instance.new("TextLabel")
-Status.Size = UDim2.new(1,-20,0,25)
-Status.Position = UDim2.fromOffset(10,320)
-Status.BackgroundTransparency = 1
-Status.Text = "Status: STOPPED"
-Status.TextColor3 = Color3.fromRGB(200,200,200)
-Status.Font = Enum.Font.Gotham
-Status.TextSize = 12
-Status.Parent = Main
-
---========================================================
--- BUTTON EVENTS
---========================================================
-
-Start.MouseButton1Click:Connect(function()
-    if not Running then
-        ToolFx = GetToolFx()
-
-        if not ToolFx then
-            Status.Text = "Status: ToolFx NOT FOUND"
-            return
-        end
-
-        Running = true
-        Start.Text = "STOP AUTO FARM"
-        Start.BackgroundColor3 = Color3.fromRGB(170,50,50)
-        Status.Text = "Status: FARMING "..SelectedZone
-
-        SetAutoShoot(true)
-        task.spawn(FarmLoop)
-    else
-        Running = false
-        CurrentTarget = nil
-
-        SetAutoShoot(false)
-
-        Start.Text = "START AUTO FARM"
-        Start.BackgroundColor3 = Color3.fromRGB(35,145,85)
-        Status.Text = "Status: STOPPED"
+local function loadConfig()
+    if not hasFileFunctions() then
+        return false, "EXECUTOR KHÔNG HỖ TRỢ FILE"
     end
-end)
 
-Close.MouseButton1Click:Connect(function()
-    Running = false
-    CurrentTarget = nil
-    SetAutoShoot(false)
-    ScreenGui:Destroy()
-end)
+    if not isfile(CONFIG_FILE) then
+        return false, "CHƯA CÓ CONFIG"
+    end
 
---========================================================
--- DRAG GUI
---========================================================
+    local success, data = pcall(function()
+        return HttpService:JSONDecode(readfile(CONFIG_FILE))
+    end)
 
-local dragging = false
-local dragStart
-local startPosition
+    if not success or type(data) ~= "table" then
+        return false, "CONFIG LỖI"
+    end
 
-Main.InputBegan:Connect(function(input)
+    selected = {}
+
+    if type(data.Selected) == "table" then
+        for _, key in ipairs(targets) do
+            if data.Selected[key] == true then
+                selected[key] = true
+            end
+        end
+    end
+
+    return true, data
+end
+
+--==================================================
+-- GUI HELPERS
+--==================================================
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "AutoRollConveyor"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = CoreGui
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(520, 500)
+frame.Position = UDim2.new(0.5, -260, 0.5, -250)
+frame.BackgroundColor3 = Color3.fromRGB(16, 20, 30)
+frame.BorderSizePixel = 0
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 12)
+
+local stroke = Instance.new("UIStroke", frame)
+stroke.Color = Color3.fromRGB(65, 83, 112)
+stroke.Thickness = 1.3
+
+local function corner(obj, radius)
+    Instance.new("UICorner", obj).CornerRadius = UDim.new(0, radius or 8)
+end
+
+local function makeLabel(parent, text, size, pos, textSize, color)
+    local label = Instance.new("TextLabel")
+    label.Size = size
+    label.Position = pos
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = color or Color3.fromRGB(225, 232, 245)
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = textSize or 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = parent
+    return label
+end
+
+local function makeButton(parent, text, size, pos, color)
+    local b = Instance.new("TextButton")
+    b.Size = size
+    b.Position = pos
+    b.BackgroundColor3 = color
+    b.BackgroundTransparency = 0
+    b.BorderSizePixel = 0
+    b.Text = text
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 12
+    b.Parent = parent
+    corner(b, 7)
+    return b
+end
+
+--==================================================
+-- HEADER / DRAG
+--==================================================
+
+local top = Instance.new("Frame")
+top.Size = UDim2.new(1, 0, 0, 46)
+top.BackgroundColor3 = Color3.fromRGB(29, 37, 53)
+top.BorderSizePixel = 0
+top.Parent = frame
+top.ZIndex = 2
+corner(top, 12)
+
+local title = makeLabel(
+    top, "✦  AUTO ROLL CONVEYOR",
+    UDim2.new(1, -110, 1, 0),
+    UDim2.fromOffset(15, 0), 16
+)
+title.ZIndex = 3
+
+local mini = makeButton(
+    top, "—",
+    UDim2.fromOffset(30, 28),
+    UDim2.new(1, -72, 0, 9),
+    Color3.fromRGB(65, 105, 155)
+)
+mini.TextSize = 17
+mini.ZIndex = 3
+
+local close = makeButton(
+    top, "×",
+    UDim2.fromOffset(28, 28),
+    UDim2.new(1, -36, 0, 9),
+    Color3.fromRGB(180, 58, 65)
+)
+close.TextSize = 21
+close.ZIndex = 3
+
+local restore = makeButton(
+    gui, "ROLL",
+    UDim2.fromOffset(58, 58),
+    UDim2.new(0, 20, 0.5, -29),
+    Color3.fromRGB(35, 115, 95)
+)
+restore.Visible = false
+corner(restore, 30)
+
+local dragging, dragInput, dragStart, startPos
+
+top.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-
+    or input.UserInputType == Enum.UserInputType.Touch then
         dragging = true
         dragStart = input.Position
-        startPosition = Main.Position
+        startPos = frame.Position
 
         input.Changed:Connect(function()
             if input.UserInputState == Enum.UserInputState.End then
@@ -708,19 +264,1316 @@ Main.InputBegan:Connect(function(input)
     end
 end)
 
+top.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
 UIS.InputChanged:Connect(function(input)
-    if dragging then
-        if input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch then
+    if dragging and input == dragInput then
+        local delta = input.Position - dragStart
+        frame.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + delta.X,
+            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+        )
+    end
+end)
 
-            local delta = input.Position-dragStart
+mini.MouseButton1Click:Connect(function()
+    frame.Visible = false
+    restore.Visible = true
+end)
 
-            Main.Position = UDim2.new(
-                startPosition.X.Scale,
-                startPosition.X.Offset+delta.X,
-                startPosition.Y.Scale,
-                startPosition.Y.Offset+delta.Y
+restore.MouseButton1Click:Connect(function()
+    restore.Visible = false
+    frame.Visible = true
+end)
+
+--==================================================
+-- TWO PANELS
+--==================================================
+
+local left = Instance.new("Frame")
+left.Size = UDim2.fromOffset(244, 430)
+left.Position = UDim2.fromOffset(12, 58)
+left.BackgroundColor3 = Color3.fromRGB(24, 30, 43)
+left.BorderSizePixel = 0
+left.Parent = frame
+corner(left, 10)
+
+local right = Instance.new("Frame")
+right.Size = UDim2.fromOffset(240, 430)
+right.Position = UDim2.fromOffset(268, 58)
+right.BackgroundColor3 = Color3.fromRGB(24, 30, 43)
+right.BorderSizePixel = 0
+right.Parent = frame
+corner(right, 10)
+
+--==================================================
+-- LEFT: AUTO ROLL
+--==================================================
+
+makeLabel(
+    left, "AUTO ROLL",
+    UDim2.new(1, -20, 0, 25),
+    UDim2.fromOffset(12, 10), 15,
+    Color3.fromRGB(100, 190, 255)
+)
+
+local rollBtn = makeButton(
+    left, "▶  START AUTO ROLL",
+    UDim2.new(1, -24, 0, 36),
+    UDim2.fromOffset(12, 42),
+    Color3.fromRGB(30, 145, 95)
+)
+
+local rollStatus = makeLabel(
+    left, "● READY",
+    UDim2.new(1, -24, 0, 25),
+    UDim2.fromOffset(12, 82), 11,
+    Color3.fromRGB(255, 205, 100)
+)
+
+local dropdown = makeButton(
+    left, "CHEST TARGETS  ▼",
+    UDim2.new(1, -24, 0, 34),
+    UDim2.fromOffset(12, 116),
+    Color3.fromRGB(43, 59, 83)
+)
+
+local count = makeLabel(
+    left, "ĐÃ CHỌN: 0/" .. #targets,
+    UDim2.new(1, -24, 0, 20),
+    UDim2.fromOffset(12, 153), 11,
+    Color3.fromRGB(90, 205, 160)
+)
+
+--==================================================
+-- CHEST DROPDOWN
+--==================================================
+
+local listPanel = Instance.new("Frame")
+listPanel.Size = UDim2.new(1, -24, 0, 165)
+listPanel.Position = UDim2.fromOffset(12, 176)
+listPanel.BackgroundColor3 = Color3.fromRGB(30, 39, 56)
+listPanel.BorderSizePixel = 0
+listPanel.Visible = false
+listPanel.ZIndex = 5
+listPanel.Parent = left
+corner(listPanel, 8)
+
+local panelStroke = Instance.new("UIStroke", listPanel)
+panelStroke.Color = Color3.fromRGB(75, 95, 125)
+panelStroke.Thickness = 1
+
+local list = Instance.new("ScrollingFrame")
+list.Size = UDim2.new(1, -10, 1, -42)
+list.Position = UDim2.fromOffset(5, 5)
+list.BackgroundColor3 = Color3.fromRGB(20, 27, 40)
+list.BorderSizePixel = 0
+list.ScrollBarThickness = 5
+list.ScrollBarImageColor3 = Color3.fromRGB(100, 160, 210)
+list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+list.CanvasSize = UDim2.new()
+list.ZIndex = 6
+list.Parent = listPanel
+corner(list, 6)
+
+local listPadding = Instance.new("UIPadding", list)
+listPadding.PaddingTop = UDim.new(0, 5)
+listPadding.PaddingBottom = UDim.new(0, 5)
+listPadding.PaddingLeft = UDim.new(0, 5)
+listPadding.PaddingRight = UDim.new(0, 5)
+
+local layout = Instance.new("UIListLayout", list)
+layout.Padding = UDim.new(0, 4)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local rows = {}
+
+local function updateRows()
+    local n = 0
+
+    for key, button in pairs(rows) do
+        local active = selected[key] == true
+
+        if active then n += 1 end
+
+        button.Text = (active and "✓  " or "＋  ") .. key
+        button.BackgroundColor3 = active
+            and Color3.fromRGB(35, 105, 80)
+            or Color3.fromRGB(48, 59, 78)
+
+        button.TextColor3 = active
+            and Color3.fromRGB(155, 255, 210)
+            or Color3.fromRGB(235, 240, 250)
+    end
+
+    count.Text = "ĐÃ CHỌN: " .. n .. "/" .. #targets
+end
+
+for i, key in ipairs(targets) do
+    local b = makeButton(
+        list, "＋  " .. key,
+        UDim2.new(1, -4, 0, 27),
+        UDim2.new(),
+        Color3.fromRGB(48, 59, 78)
+    )
+
+    b.LayoutOrder = i
+    b.TextXAlignment = Enum.TextXAlignment.Left
+    b.TextSize = 11
+    b.ZIndex = 7
+
+    local pad = Instance.new("UIPadding", b)
+    pad.PaddingLeft = UDim.new(0, 8)
+
+    rows[key] = b
+
+    b.MouseButton1Click:Connect(function()
+        selected[key] = not selected[key] or nil
+        updateRows()
+        queueSave()
+    end)
+end
+
+local allBtn = makeButton(
+    listPanel, "SELECT ALL",
+    UDim2.new(0.5, -8, 0, 27),
+    UDim2.fromOffset(5, 133),
+    Color3.fromRGB(48, 105, 145)
+)
+allBtn.ZIndex = 7
+
+local clearBtn = makeButton(
+    listPanel, "CLEAR",
+    UDim2.new(0.5, -8, 0, 27),
+    UDim2.new(0.5, 3, 0, 133),
+    Color3.fromRGB(85, 78, 94)
+)
+clearBtn.ZIndex = 7
+
+--==================================================
+-- AUTO COLLECT UI
+--==================================================
+
+local collectTitle = makeLabel(
+    left, "AUTO COLLECT",
+    UDim2.new(1, -20, 0, 23),
+    UDim2.fromOffset(12, 190), 14,
+    Color3.fromRGB(100, 210, 165)
+)
+
+local collectBtn = makeButton(
+    left, "AUTO COLLECT: OFF",
+    UDim2.new(1, -24, 0, 34),
+    UDim2.fromOffset(12, 218),
+    Color3.fromRGB(48, 92, 130)
+)
+
+local collectStatus = makeLabel(
+    left, "● WAITING",
+    UDim2.new(1, -24, 0, 24),
+    UDim2.fromOffset(12, 256), 11,
+    Color3.fromRGB(160, 175, 195)
+)
+
+dropdown.MouseButton1Click:Connect(function()
+    listPanel.Visible = not listPanel.Visible
+
+    if listPanel.Visible then
+        dropdown.Text = "CHEST TARGETS  ▲"
+        collectTitle.Position = UDim2.fromOffset(12, 350)
+        collectBtn.Position = UDim2.fromOffset(12, 378)
+        collectStatus.Position = UDim2.fromOffset(12, 416)
+    else
+        dropdown.Text = "CHEST TARGETS  ▼"
+        collectTitle.Position = UDim2.fromOffset(12, 190)
+        collectBtn.Position = UDim2.fromOffset(12, 218)
+        collectStatus.Position = UDim2.fromOffset(12, 256)
+    end
+end)
+
+allBtn.MouseButton1Click:Connect(function()
+    for _, key in ipairs(targets) do
+        selected[key] = true
+    end
+    updateRows()
+    queueSave()
+end)
+
+clearBtn.MouseButton1Click:Connect(function()
+    selected = {}
+    updateRows()
+    queueSave()
+end)
+
+--==================================================
+-- RIGHT: AUTO SELL + AUTO CLAIM UI
+--==================================================
+
+makeLabel(
+    right, "AUTO SELL + ONLINE CLAIM",
+    UDim2.new(1, -20, 0, 25),
+    UDim2.fromOffset(12, 10), 13,
+    Color3.fromRGB(255, 190, 100)
+)
+
+local sellBox = Instance.new("Frame")
+sellBox.Size = UDim2.new(1, -24, 0, 385)
+sellBox.Position = UDim2.fromOffset(12, 42)
+sellBox.BackgroundColor3 = Color3.fromRGB(19, 25, 37)
+sellBox.BorderSizePixel = 0
+sellBox.Parent = right
+corner(sellBox, 8)
+
+local sellInfo = makeLabel(
+    sellBox,
+    "TỰ ĐỘNG NHẶT VÀ BÁN\n\n" ..
+    "1. Tele tới CashBox\n" ..
+    "2. Kích hoạt Pick up\n" ..
+    "3. Tele tới Seller\n" ..
+    "4. Kích hoạt Sell\n\n" ..
+    "CHU KỲ: 5 PHÚT",
+    UDim2.new(1, -20, 0, 145),
+    UDim2.fromOffset(10, 10), 11,
+    Color3.fromRGB(160, 175, 195)
+)
+sellInfo.TextYAlignment = Enum.TextYAlignment.Top
+sellInfo.TextWrapped = true
+
+local sellBtn = makeButton(
+    sellBox, "AUTO SELL: OFF",
+    UDim2.new(1, -20, 0, 34),
+    UDim2.fromOffset(10, 155),
+    Color3.fromRGB(48, 92, 130)
+)
+
+local sellStatus = makeLabel(
+    sellBox, "● WAITING",
+    UDim2.new(1, -20, 0, 42),
+    UDim2.fromOffset(10, 195), 11,
+    Color3.fromRGB(160, 175, 195)
+)
+sellStatus.TextWrapped = true
+sellStatus.TextYAlignment = Enum.TextYAlignment.Top
+
+local claimLine = Instance.new("Frame")
+claimLine.Size = UDim2.new(1, -20, 0, 1)
+claimLine.Position = UDim2.fromOffset(10, 240)
+claimLine.BackgroundColor3 = Color3.fromRGB(65, 83, 112)
+claimLine.BorderSizePixel = 0
+claimLine.Parent = sellBox
+
+local claimTitle = makeLabel(
+    sellBox, "ONLINE REWARDS - 12 MỐC",
+    UDim2.new(1, -20, 0, 22),
+    UDim2.fromOffset(10, 250), 12,
+    Color3.fromRGB(100, 190, 255)
+)
+
+local claimBtn = makeButton(
+    sellBox, "AUTO CLAIM ONLINE: OFF",
+    UDim2.new(1, -20, 0, 34),
+    UDim2.fromOffset(10, 276),
+    Color3.fromRGB(48, 92, 130)
+)
+
+local claimStatus = makeLabel(
+    sellBox, "● WAITING",
+    UDim2.new(1, -20, 0, 48),
+    UDim2.fromOffset(10, 316), 10,
+    Color3.fromRGB(160, 175, 195)
+)
+claimStatus.TextWrapped = true
+claimStatus.TextYAlignment = Enum.TextYAlignment.Top
+
+-- CONFIG BUTTONS
+
+local saveBtn = makeButton(
+    sellBox, "SAVE CONFIG",
+    UDim2.new(0.5, -15, 0, 25),
+    UDim2.fromOffset(10, 366),
+    Color3.fromRGB(48, 105, 145)
+)
+saveBtn.TextSize = 10
+
+local resetBtn = makeButton(
+    sellBox, "RESET CONFIG",
+    UDim2.new(0.5, -15, 0, 25),
+    UDim2.new(0.5, 5, 0, 366),
+    Color3.fromRGB(145, 65, 70)
+)
+resetBtn.TextSize = 10
+
+--==================================================
+-- AUTO ROLL OBJECTS
+--==================================================
+
+local function getObjects()
+    local plots = workspace:FindFirstChild("PlayerPlots")
+    local plot = plots and plots:FindFirstChild("Plot_1")
+    local station = plot and plot:FindFirstChild("RollStation")
+    local button = station and station:FindFirstChild("RollButton")
+    local detector = button and button:FindFirstChildOfClass("ClickDetector")
+    local pedestal = station and station:FindFirstChild("ChestPedestal")
+    local content = pedestal and pedestal:FindFirstChild("Content")
+    local chest = content and content:FindFirstChild("ConveyorChest")
+
+    return detector, chest
+end
+
+local function chestIdentity(chest)
+    if not chest then return nil end
+
+    return tostring(chest:GetAttribute("ChestKey")) .. "|" ..
+        tostring(chest:GetAttribute("ChestId")) .. "|" ..
+        tostring(chest:GetAttribute("ShowcaseKey"))
+end
+
+local function waitForNewChest(oldIdentity, oldKey, token)
+    rollStatus.Text = "● CHỜ BẠN MUA BẰNG R..."
+
+    local sawChange = false
+    local deadline = os.clock() + 120
+
+    while running and generation == token and os.clock() < deadline do
+        local _, chest = getObjects()
+        local identity = chestIdentity(chest)
+        local key = chest and chest:GetAttribute("ChestKey")
+
+        if identity ~= oldIdentity or not chest then
+            sawChange = true
+        end
+
+        if sawChange and chest and key and key ~= oldKey then
+            return true
+        end
+
+        task.wait(0.25)
+    end
+
+    return false
+end
+
+--==================================================
+-- AUTO COLLECT LOGIC
+--==================================================
+
+local function getCollectRoot()
+    local char = P.Character
+    return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function getPickupFolder()
+    return workspace:FindFirstChild("FloorPickups")
+end
+
+local function isPickup(part)
+    return part
+        and part:IsA("BasePart")
+        and part.Parent == getPickupFolder()
+        and part.CanTouch
+        and part:GetAttribute("Kind") ~= nil
+end
+
+local function collectToken(part, token)
+    if collectBusy or not collectEnabled or not isPickup(part) then
+        return
+    end
+
+    local root = getCollectRoot()
+    if not root then return end
+
+    collectBusy = true
+
+    local returnCF = root.CFrame
+    collectStatus.Text = "● ĐANG NHẶT: " .. part.Name
+
+    local ok = pcall(function()
+        root.CFrame = CFrame.new(part.Position + Vector3.new(0, 2, 0))
+    end)
+
+    if ok then
+        task.wait(COLLECT_WAIT)
+
+        if not collectEnabled or collectGeneration ~= token then
+            collectBusy = false
+            return
+        end
+
+        if not isPickup(part) then
+            collectedParts[part] = true
+            collectStatus.Text = "✓ ĐÃ NHẶT: " .. part.Name
+        else
+            collectedParts[part] = nil
+            collectStatus.Text = "● TOKEN CHƯA BIẾN MẤT"
+        end
+
+        local currentRoot = getCollectRoot()
+
+        if currentRoot and collectEnabled and collectGeneration == token then
+            currentRoot.CFrame = returnCF
+        end
+    end
+
+    collectBusy = false
+end
+
+local function startCollect()
+    if collectEnabled then return end
+
+    collectEnabled = true
+    collectGeneration += 1
+
+    local token = collectGeneration
+
+    collectBtn.Text = "AUTO COLLECT: ON"
+    collectBtn.BackgroundColor3 = Color3.fromRGB(30, 145, 95)
+    queueSave()
+
+    task.spawn(function()
+        while collectEnabled and collectGeneration == token do
+            local folder = getPickupFolder()
+
+            if folder and not collectBusy then
+                for _, part in ipairs(folder:GetChildren()) do
+                    if not collectEnabled or collectGeneration ~= token then
+                        break
+                    end
+
+                    if isPickup(part) and not collectedParts[part] then
+                        collectToken(part, token)
+                    end
+                end
+            end
+
+            task.wait(0.1)
+        end
+    end)
+end
+
+local function stopCollect()
+    collectEnabled = false
+    collectGeneration += 1
+    collectBusy = false
+
+    collectBtn.Text = "AUTO COLLECT: OFF"
+    collectBtn.BackgroundColor3 = Color3.fromRGB(48, 92, 130)
+    queueSave()
+end
+
+collectBtn.MouseButton1Click:Connect(function()
+    if collectEnabled then
+        stopCollect()
+        collectStatus.Text = "● STOPPED"
+    else
+        startCollect()
+        collectStatus.Text = "● COLLECTING"
+    end
+end)
+
+--==================================================
+-- AUTO SELL: FIND PLAYER PLOT
+--==================================================
+
+local function getPlotPrompts(plot)
+    if not plot then return nil, nil end
+
+    local conveyor = plot:FindFirstChild("FarmConveyor")
+    local cashBox = conveyor and conveyor:FindFirstChild("CashBox")
+    local pickupPrompt = cashBox and cashBox:FindFirstChildOfClass("ProximityPrompt")
+
+    local sellerZone = plot:FindFirstChild("SellerZone")
+    local sellerNPC = sellerZone and sellerZone:FindFirstChild("SellerNPC")
+    local sellerRoot = sellerNPC and sellerNPC:FindFirstChild("HumanoidRootPart")
+    local sellPrompt = sellerRoot and sellerRoot:FindFirstChildOfClass("ProximityPrompt")
+
+    return pickupPrompt, sellPrompt
+end
+
+local function findMyPlot()
+    local plots = workspace:FindFirstChild("PlayerPlots")
+    if not plots then return nil end
+
+    for _, plot in ipairs(plots:GetChildren()) do
+        local pickupPrompt, sellPrompt = getPlotPrompts(plot)
+
+        if pickupPrompt and sellPrompt
+        and pickupPrompt.Enabled and sellPrompt.Enabled then
+            return plot, pickupPrompt, sellPrompt
+        end
+    end
+
+    for _, plot in ipairs(plots:GetChildren()) do
+        local owner = plot:GetAttribute("Owner")
+            or plot:GetAttribute("OwnerName")
+            or plot:GetAttribute("OwnerUserId")
+            or plot:GetAttribute("UserId")
+
+        local isMine = tostring(owner) == P.Name
+            or tostring(owner) == tostring(P.UserId)
+
+        if not isMine then
+            for _, obj in ipairs(plot:GetDescendants()) do
+                if obj:IsA("StringValue")
+                or obj:IsA("IntValue")
+                or obj:IsA("NumberValue")
+                or obj:IsA("ObjectValue") then
+
+                    local n = string.lower(obj.Name)
+
+                    if string.find(n, "owner") or string.find(n, "user") then
+                        local value = obj.Value
+
+                        if typeof(value) == "Instance" then
+                            isMine = value == P or value.Name == P.Name
+                        else
+                            isMine = tostring(value) == P.Name
+                                or tostring(value) == tostring(P.UserId)
+                        end
+
+                        if isMine then break end
+                    end
+                end
+            end
+        end
+
+        if isMine then
+            local pickupPrompt, sellPrompt = getPlotPrompts(plot)
+
+            if pickupPrompt and sellPrompt then
+                return plot, pickupPrompt, sellPrompt
+            end
+        end
+    end
+
+    return nil
+end
+
+--==================================================
+-- AUTO SELL: TELEPORT + PROMPT
+--==================================================
+
+local function getPromptPosition(prompt)
+    if not prompt then return nil end
+
+    local parent = prompt.Parent
+
+    if parent and parent:IsA("BasePart") then
+        return parent.Position
+    end
+
+    if parent and parent:IsA("Attachment") then
+        return parent.WorldPosition
+    end
+
+    local part = parent and parent:FindFirstAncestorWhichIsA("BasePart")
+    return part and part.Position
+end
+
+local function teleportToPrompt(prompt)
+    local root = getCollectRoot()
+    local pos = getPromptPosition(prompt)
+
+    if not root or not pos then return false end
+
+    return pcall(function()
+        root.CFrame = CFrame.new(pos + Vector3.new(0, 2, 0))
+    end)
+end
+
+local function activatePrompt(prompt)
+    if not prompt or not prompt.Parent then return false end
+    if typeof(fireproximityprompt) ~= "function" then return false end
+
+    return pcall(function()
+        fireproximityprompt(prompt)
+    end)
+end
+
+local function sellCycle(token)
+    local plot, pickupPrompt, sellPrompt = findMyPlot()
+
+    if not plot or not pickupPrompt or not sellPrompt then
+        sellStatus.Text = "● KHÔNG TÌM THẤY PLOT CỦA BẠN"
+        return false
+    end
+
+    if not pickupPrompt.Enabled or not sellPrompt.Enabled then
+        sellStatus.Text = "● PROMPT CHƯA SẴN SÀNG"
+        return false
+    end
+
+    if not getCollectRoot() then
+        sellStatus.Text = "● ĐANG CHỜ NHÂN VẬT..."
+        return false
+    end
+
+    sellStatus.Text = "● ĐANG TỚI PICK UP: " .. plot.Name
+
+    if not teleportToPrompt(pickupPrompt) then
+        sellStatus.Text = "● TELE PICK UP THẤT BẠI"
+        return false
+    end
+
+    task.wait(0.25)
+
+    if not sellEnabled or sellGeneration ~= token then
+        return false
+    end
+
+    if not activatePrompt(pickupPrompt) then
+        sellStatus.Text = "● KHÔNG KÍCH HOẠT ĐƯỢC PICK UP"
+        return false
+    end
+
+    sellStatus.Text = "✓ ĐÃ PICK UP - ĐANG TỚI SELL"
+    task.wait(0.25)
+
+    if not sellEnabled or sellGeneration ~= token then
+        return false
+    end
+
+    local currentPlot, currentPickup, currentSell = findMyPlot()
+
+    if currentPlot then
+        plot = currentPlot
+        sellPrompt = currentSell
+    end
+
+    if not sellPrompt or not sellPrompt.Enabled then
+        sellStatus.Text = "● SELL PROMPT KHÔNG SẴN SÀNG"
+        return false
+    end
+
+    if not teleportToPrompt(sellPrompt) then
+        sellStatus.Text = "● TELE SELL THẤT BẠI"
+        return false
+    end
+
+    task.wait(0.25)
+
+    if not sellEnabled or sellGeneration ~= token then
+        return false
+    end
+
+    if not activatePrompt(sellPrompt) then
+        sellStatus.Text = "● KHÔNG KÍCH HOẠT ĐƯỢC SELL"
+        return false
+    end
+
+    sellStatus.Text = "✓ ĐÃ BÁN - CHỜ 5 PHÚT"
+    return true
+end
+
+local function startSell()
+    if sellEnabled then return end
+
+    if typeof(fireproximityprompt) ~= "function" then
+        sellStatus.Text = "● EXECUTOR THIẾU FIREPROXIMITYPROMPT"
+        return
+    end
+
+    sellEnabled = true
+    sellGeneration += 1
+
+    local token = sellGeneration
+
+    sellBtn.Text = "■ AUTO SELL: ON"
+    sellBtn.BackgroundColor3 = Color3.fromRGB(30, 145, 95)
+    queueSave()
+
+    task.spawn(function()
+        while sellEnabled and sellGeneration == token do
+            local success = sellCycle(token)
+
+            if not sellEnabled or sellGeneration ~= token then
+                break
+            end
+
+            if success then
+                for remaining = SELL_INTERVAL, 1, -1 do
+                    if not sellEnabled or sellGeneration ~= token then
+                        break
+                    end
+
+                    local minutes = math.floor(remaining / 60)
+                    local seconds = remaining % 60
+
+                    sellStatus.Text = string.format(
+                        "✓ ĐÃ BÁN\nLẦN TIẾP THEO: %02d:%02d",
+                        minutes, seconds
+                    )
+
+                    task.wait(1)
+                end
+            else
+                for remaining = 3, 1, -1 do
+                    if not sellEnabled or sellGeneration ~= token then
+                        break
+                    end
+                    task.wait(1)
+                end
+            end
+        end
+    end)
+end
+
+local function stopSell()
+    sellEnabled = false
+    sellGeneration += 1
+
+    sellBtn.Text = "AUTO SELL: OFF"
+    sellBtn.BackgroundColor3 = Color3.fromRGB(48, 92, 130)
+    sellStatus.Text = "■ AUTO SELL ĐÃ DỪNG"
+    queueSave()
+end
+
+sellBtn.MouseButton1Click:Connect(function()
+    if sellEnabled then
+        stopSell()
+    else
+        startSell()
+    end
+end)
+
+--==================================================
+-- AUTO CLAIM ONLINE REWARDS
+--==================================================
+
+local function findDeep(parent, name)
+    if not parent then return nil end
+    return parent:FindFirstChild(name, true)
+end
+
+local function getRewardObjects()
+    local playerGui = P:FindFirstChildOfClass("PlayerGui")
+    if not playerGui then return nil, nil, nil, nil end
+
+    local hud = findDeep(playerGui, "NewHUD_Haki")
+    local window = findDeep(hud, "Window_Rewards")
+    local content = findDeep(window, "Content")
+    local grid = findDeep(content, "Grid")
+
+    local nav = findDeep(playerGui, "GLF_HudNav")
+    local rewardsBtn = findDeep(nav, "RewardsBtn")
+
+    return window, grid, rewardsBtn, playerGui
+end
+
+local function getRewardState(button)
+    if not button then return nil end
+
+    local state = "WAITING"
+
+    for _, obj in ipairs(button:GetDescendants()) do
+        if obj:IsA("TextLabel") then
+            local value = string.lower(
+                string.gsub(obj.Text, "^%s*(.-)%s*$", "%1")
             )
+
+            if value == "ready!"
+            or value == "ready"
+            or value == "sẵn sàng" then
+                return "READY"
+            end
+
+            if value == "claimed" then
+                state = "CLAIMED"
+            end
+        end
+    end
+
+    return state
+end
+
+local function openRewards()
+    local window, grid, rewardsBtn = getRewardObjects()
+
+    if not window or not grid then
+        return false, "KHÔNG TÌM THẤY REWARDS UI"
+    end
+
+    if window.Visible then
+        return true, "ĐÃ MỞ"
+    end
+
+    if not rewardsBtn or not rewardsBtn:IsA("GuiButton") then
+        return false, "KHÔNG TÌM THẤY REWARDS BTN"
+    end
+
+    pcall(function()
+        rewardsBtn:Activate()
+    end)
+
+    task.wait(0.25)
+    if window.Visible then return true, "ĐÃ MỞ BẰNG ACTIVATE" end
+
+    if typeof(firesignal) == "function" then
+        pcall(function()
+            firesignal(rewardsBtn.Activated)
+        end)
+    end
+
+    task.wait(0.25)
+    if window.Visible then return true, "ĐÃ MỞ BẰNG ACTIVATED" end
+
+    if typeof(firesignal) == "function" then
+        pcall(function()
+            firesignal(rewardsBtn.MouseButton1Click)
+        end)
+    end
+
+    task.wait(0.25)
+    if window.Visible then return true, "ĐÃ MỞ BẰNG MOUSE CLICK" end
+
+    if typeof(getconnections) == "function" then
+        pcall(function()
+            for _, connection in ipairs(getconnections(rewardsBtn.Activated)) do
+                pcall(function()
+                    connection:Fire()
+                end)
+            end
+        end)
+
+        task.wait(0.25)
+        if window.Visible then return true, "ĐÃ MỞ BẰNG CONNECTION" end
+
+        pcall(function()
+            for _, connection in ipairs(getconnections(rewardsBtn.MouseButton1Click)) do
+                pcall(function()
+                    connection:Fire()
+                end)
+            end
+        end)
+    end
+
+    task.wait(0.3)
+    if window.Visible then return true, "ĐÃ MỞ REWARDS" end
+
+    return false, "CLICK NÚT NHƯNG WINDOW CHƯA MỞ"
+end
+
+local function clickReward(button)
+    if not button or not button.Parent then return false end
+
+    pcall(function()
+        button:Activate()
+    end)
+
+    task.wait(0.3)
+    if getRewardState(button) == "CLAIMED" then return true end
+
+    if typeof(firesignal) == "function" then
+        pcall(function()
+            firesignal(button.Activated)
+        end)
+
+        task.wait(0.3)
+        if getRewardState(button) == "CLAIMED" then return true end
+
+        pcall(function()
+            firesignal(button.MouseButton1Click)
+        end)
+
+        task.wait(0.3)
+        if getRewardState(button) == "CLAIMED" then return true end
+    end
+
+    if typeof(getconnections) == "function" then
+        pcall(function()
+            for _, connection in ipairs(getconnections(button.Activated)) do
+                pcall(function()
+                    connection:Fire()
+                end)
+            end
+        end)
+
+        task.wait(0.3)
+        if getRewardState(button) == "CLAIMED" then return true end
+
+        pcall(function()
+            for _, connection in ipairs(getconnections(button.MouseButton1Click)) do
+                pcall(function()
+                    connection:Fire()
+                end)
+            end
+        end)
+    end
+
+    task.wait(0.5)
+    return getRewardState(button) == "CLAIMED"
+end
+
+local function stopClaim()
+    claimEnabled = false
+    claimGeneration += 1
+
+    claimBtn.Text = "AUTO CLAIM ONLINE: OFF"
+    claimBtn.BackgroundColor3 = Color3.fromRGB(48, 92, 130)
+    claimStatus.Text = "■ AUTO CLAIM ĐÃ DỪNG"
+    queueSave()
+end
+
+local function startClaim()
+    if claimEnabled then return end
+
+    claimEnabled = true
+    claimGeneration += 1
+
+    local token = claimGeneration
+
+    claimBtn.Text = "AUTO CLAIM ONLINE: ON"
+    claimBtn.BackgroundColor3 = Color3.fromRGB(30, 145, 95)
+    claimStatus.Text = "● ĐANG KHỞI ĐỘNG..."
+    queueSave()
+
+    task.spawn(function()
+        local lastOpenAttempt = 0
+
+        while claimEnabled and claimGeneration == token do
+            local window, grid = getRewardObjects()
+
+            if not window or not grid then
+                claimStatus.Text = "● ĐANG TÌM REWARDS UI..."
+                task.wait(1)
+
+            elseif not window.Visible then
+                if os.clock() - lastOpenAttempt >= 2 then
+                    lastOpenAttempt = os.clock()
+                    claimStatus.Text = "● ĐANG TỰ MỞ REWARDS..."
+
+                    local opened, message = openRewards()
+
+                    if not opened then
+                        claimStatus.Text = "● " .. message
+                    end
+                end
+
+                task.wait(0.5)
+
+            else
+                local claimedCount = 0
+                local readyCount = 0
+                local failedCount = 0
+
+                for i = 1, 12 do
+                    if not claimEnabled or claimGeneration ~= token then
+                        break
+                    end
+
+                    local button = grid:FindFirstChild("Reward" .. i)
+
+                    if button and button:IsA("GuiButton") then
+                        local state = getRewardState(button)
+
+                        if state == "CLAIMED" then
+                            claimedCount += 1
+                            claimBusy[button] = nil
+
+                        elseif state == "READY" then
+                            readyCount += 1
+
+                            if not claimBusy[button] then
+                                claimBusy[button] = true
+                                claimStatus.Text = "● ĐANG NHẬN MỐC " .. i
+
+                                local clicked = clickReward(button)
+                                if not clicked then failedCount += 1 end
+
+                                claimBusy[button] = nil
+                                task.wait(0.2)
+                            end
+                        end
+                    end
+                end
+
+                if not claimEnabled or claimGeneration ~= token then
+                    break
+                end
+
+                claimedCount = 0
+                readyCount = 0
+
+                for i = 1, 12 do
+                    local button = grid:FindFirstChild("Reward" .. i)
+
+                    if button and button:IsA("GuiButton") then
+                        local state = getRewardState(button)
+
+                        if state == "CLAIMED" then
+                            claimedCount += 1
+                        elseif state == "READY" then
+                            readyCount += 1
+                        end
+                    end
+                end
+
+                if claimedCount == 12 then
+                    claimStatus.Text = "✓ ĐÃ NHẬN ĐỦ 12 MỐC - CHỜ RESET"
+
+                elseif readyCount > 0 and failedCount > 0 then
+                    claimStatus.Text = string.format(
+                        "● ĐÃ NHẬN %d/12 | CÒN %d SẴN SÀNG | CLICK LỖI",
+                        claimedCount, readyCount
+                    )
+
+                elseif readyCount > 0 then
+                    claimStatus.Text = string.format(
+                        "● ĐÃ NHẬN %d/12 | SẴN SÀNG: %d",
+                        claimedCount, readyCount
+                    )
+
+                else
+                    claimStatus.Text = string.format(
+                        "● ĐÃ NHẬN %d/12 | ĐANG CHỜ",
+                        claimedCount
+                    )
+                end
+
+                task.wait(CLAIM_CHECK_INTERVAL)
+            end
+        end
+    end)
+end
+
+claimBtn.MouseButton1Click:Connect(function()
+    if claimEnabled then
+        stopClaim()
+    else
+        startClaim()
+    end
+end)
+
+--==================================================
+-- AUTO ROLL START / STOP
+--==================================================
+
+local function stopRoll()
+    running = false
+    generation += 1
+
+    rollBtn.Text = "▶  START AUTO ROLL"
+    rollBtn.BackgroundColor3 = Color3.fromRGB(30, 145, 95)
+    rollStatus.Text = "■ ĐÃ DỪNG"
+    queueSave()
+end
+
+local function startRoll()
+    local targetsNow = {}
+
+    for key, enabled in pairs(selected) do
+        if enabled then
+            targetsNow[key] = true
+        end
+    end
+
+    if not next(targetsNow) then
+        rollStatus.Text = "● CHƯA CHỌN CHEST"
+        return
+    end
+
+    if typeof(fireclickdetector) ~= "function" then
+        rollStatus.Text = "● THIẾU CLICK FUNCTION"
+        return
+    end
+
+    running = true
+    generation += 1
+
+    local token = generation
+
+    rollBtn.Text = "■  STOP AUTO ROLL"
+    rollBtn.BackgroundColor3 = Color3.fromRGB(175, 57, 65)
+    queueSave()
+
+    task.spawn(function()
+        while running and generation == token do
+            local detector, chest = getObjects()
+
+            if not detector or not chest then
+                rollStatus.Text = "● ĐANG CHỜ CHEST..."
+                task.wait(0.5)
+
+            else
+                local key = chest:GetAttribute("ChestKey")
+                local identity = chestIdentity(chest)
+
+                if key and targetsNow[key] then
+                    rollStatus.Text = "✓ GẶP " .. key .. " - MUA BẰNG R"
+
+                    local changed = waitForNewChest(identity, key, token)
+
+                    if not running or generation ~= token then
+                        break
+                    end
+
+                    if changed then
+                        rollStatus.Text = "● CHEST MỚI - TIẾP TỤC ROLL"
+                        task.wait(0.5)
+                    else
+                        rollStatus.Text = "● CHƯA THẤY CHEST MỚI - STOP"
+                        stopRoll()
+                        break
+                    end
+                else
+                    rollStatus.Text = "● ĐANG ROLL: " .. tostring(key)
+
+                    pcall(function()
+                        fireclickdetector(detector)
+                    end)
+
+                    task.wait(0.5)
+                end
+            end
+        end
+    end)
+end
+
+rollBtn.MouseButton1Click:Connect(function()
+    if running then
+        stopRoll()
+    else
+        startRoll()
+    end
+end)
+
+--==================================================
+-- CONFIG BUTTON ACTIONS
+--==================================================
+
+saveBtn.MouseButton1Click:Connect(function()
+    local success, message = saveConfig()
+
+    if success then
+        saveBtn.Text = "SAVED!"
+        saveBtn.BackgroundColor3 = Color3.fromRGB(30, 145, 95)
+    else
+        saveBtn.Text = "SAVE ERROR"
+        saveBtn.BackgroundColor3 = Color3.fromRGB(175, 57, 65)
+        warn("[AutoRoll Config] " .. tostring(message))
+    end
+
+    task.delay(1.5, function()
+        if saveBtn and saveBtn.Parent then
+            saveBtn.Text = "SAVE CONFIG"
+            saveBtn.BackgroundColor3 = Color3.fromRGB(48, 105, 145)
+        end
+    end)
+end)
+
+resetBtn.MouseButton1Click:Connect(function()
+    running = false
+    generation += 1
+
+    stopCollect()
+    stopSell()
+    stopClaim()
+
+    selected = {}
+    updateRows()
+
+    local success, message = saveConfig()
+
+    resetBtn.Text = success and "RESET DONE" or "RESET ERROR"
+    resetBtn.BackgroundColor3 = success
+        and Color3.fromRGB(30, 145, 95)
+        or Color3.fromRGB(175, 57, 65)
+
+    rollBtn.Text = "▶  START AUTO ROLL"
+    rollBtn.BackgroundColor3 = Color3.fromRGB(30, 145, 95)
+
+    task.delay(1.5, function()
+        if resetBtn and resetBtn.Parent then
+            resetBtn.Text = "RESET CONFIG"
+            resetBtn.BackgroundColor3 = Color3.fromRGB(145, 65, 70)
+        end
+    end)
+
+    if not success then
+        warn("[AutoRoll Config] " .. tostring(message))
+    end
+end)
+
+--==================================================
+-- AUTO SAVE EVERY 10 SECONDS
+--==================================================
+
+task.spawn(function()
+    while gui.Parent do
+        task.wait(10)
+
+        if configLoaded then
+            saveConfig()
         end
     end
 end)
+
+--==================================================
+-- LOAD CONFIG + RESTORE STATES
+--==================================================
+
+updateRows()
+
+local loaded, config = loadConfig()
+
+if loaded and type(config) == "table" then
+    updateRows()
+
+    configLoaded = true
+
+    -- Khôi phục trạng thái sau khi các hàm đã được tạo
+    task.defer(function()
+        task.wait(1)
+
+        if not gui.Parent then return end
+
+        if config.AutoCollect == true then
+            startCollect()
+        end
+
+        if config.AutoSell == true then
+            startSell()
+        end
+
+        if config.AutoClaim == true then
+            startClaim()
+        end
+
+        if config.AutoRoll == true then
+            startRoll()
+        end
+    end)
+
+    print("[AutoRoll Config] LOAD SUCCESS")
+else
+    configLoaded = true
+
+    if not loaded then
+        print("[AutoRoll Config] " .. tostring(config))
+    end
+
+    saveConfig()
+end
+
+--==================================================
+-- CLOSE
+--==================================================
+
+close.MouseButton1Click:Connect(function()
+    saveConfig()
+
+    running = false
+    generation += 1
+
+    stopCollect()
+    stopSell()
+    stopClaim()
+
+    gui:Destroy()
+end)
+
+print("[AutoRoll Conveyor] Loaded")
