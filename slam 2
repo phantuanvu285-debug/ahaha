@@ -57,7 +57,7 @@ for _, name in ipairs(presetRarities) do
     addRarity(name)
 end
 -- AUTO EXECUTE ON SERVER HOP (DELTA)
-local AUTO_EXECUTE_URL = "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/Slam%2"
+local AUTO_EXECUTE_URL = "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/slam%202"
 
 local QueueTeleport = queue_on_teleport or queueonteleport
 
