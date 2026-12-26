@@ -199,18 +199,19 @@ local Cooldown = 0.2
 local CollectCooldown = 2
 
 local Zones = {
-"Forest","Beach","Desert","Snowy",
-"Candy","Swamp","CoralReef","Volcano",
-"CrystalCaves","NeonCity","Galaxy","TitanIsland"
+    "Forest","Beach","Desert","Snowy",
+    "Candy","Swamp","CoralReef","Volcano",
+    "CrystalCaves","NeonCity","Galaxy","TitanIsland",
+    "FrozenKingdom"
 }
 
 local Rarities = {
 "Common","Uncommon","Rare","Epic",
 "Legendary","Mythic","Divine","Inferno",
 "Secret","Celestial","Galactic","Phantom",
-"Titan","Omega","Limited","Tidal"
+"Titan","Omega","Limited","Tidal",
+"Supreme","Absolute"
 }
-
 local ZonePositions = {
 Forest = Vector3.new(269.68, 4, -81.85),
 Beach = Vector3.new(89.68, 4, -81.85),
@@ -223,7 +224,8 @@ Volcano = Vector3.new(-1857.69, 4, -81.85),
 CrystalCaves = Vector3.new(-2309.57, 4, -81.85),
 NeonCity = Vector3.new(-2800.82, 4, -81.85),
 Galaxy = Vector3.new(-3311.45, 4, -81.85),
-TitanIsland = Vector3.new(-3880.82, 4, -81.85)
+TitanIsland = Vector3.new(-3880.82, 4, -81.85),
+FrozenKingdom = Vector3.new(-4280.82, 4, -81.85)
 }
 
 local SelectedZones = {}
