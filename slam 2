@@ -1,514 +1,144 @@
+-- AUTO COLLECT CASH + LUCK POTION
+-- RANDOM SPAWN - AUTO DETECT
+-- START / STOP UI
 
--- AUTO TELEPORT BUY LUCKY BLOCK
--- OWN PLOT ONLY | MULTI RARITY
--- ASCENDANT INCLUDED
--- AUTO SAVE / LOAD START STATE
--- X CLOSE DOES NOT OVERWRITE RUNNING STATE
-
-local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
-local HttpService = game:GetService("HttpService")
-local CoreGui = game:GetService("CoreGui")
-
-local Player = Players.LocalPlayer
-local Plots = workspace:WaitForChild("Plots")
-
-local CONFIG_FILE = "LuckyBlockAutoBuy_Config.json"
-
-local running = false
-local selected = {}
-local rarityList = {}
-local processed = {}
-local guiAlive = true
-
-local presetRarities = {
-    "Common",
-    "Uncommon",
-    "Rare",
-    "Epic",
-    "Legendary",
-    "Mythic",
-    "Cosmic",
-    "Secret",
-    "Celestial",
-    "Divine",
-    "Godly",
-    "Exotic",
-    "Transcendent",
-    "Ascendant",
-    "Unknown",
-    "Christmas"
-}
-
-local function addRarity(name)
-    if type(name) ~= "string" or name == "" then
-        return false
-    end
-
-    if not table.find(rarityList, name) then
-        table.insert(rarityList, name)
-        return true
-    end
-
-    return false
-end
-
-for _, name in ipairs(presetRarities) do
-    addRarity(name)
-end
 -- AUTO EXECUTE ON SERVER HOP (DELTA)
 local AUTO_EXECUTE_URL = "https://raw.githubusercontent.com/phantuanvu285-debug/ahaha/refs/heads/main/slam%202"
 
 local QueueTeleport = queue_on_teleport or queueonteleport
 
 if type(QueueTeleport) == "function" then
-    pcall(function()
-        QueueTeleport(
-            'loadstring(game:HttpGet("' .. AUTO_EXECUTE_URL .. '"))()'
-        )
-    end)
-end
--- SAVE CONFIG
-local function saveConfig()
-    if not writefile then
-        warn("Executor không hỗ trợ writefile")
-        return false
-    end
-
-    local customNames = {}
-
-    for _, name in ipairs(rarityList) do
-        if not table.find(presetRarities, name) then
-            table.insert(customNames, name)
-        end
-    end
-
-    local data = {
-        Selected = selected,
-        Rarities = customNames,
-        Running = running
-    }
-
-    local success, err = pcall(function()
-        writefile(CONFIG_FILE, HttpService:JSONEncode(data))
-    end)
-
-    if not success then
-        warn("SAVE FAILED:", err)
-        return false
-    end
-
-    print("CONFIG SAVED | Running:", running)
-    return true
-end
-
--- LOAD CONFIG
-local function loadConfig()
-    if not isfile or not readfile then
-        warn("Executor không hỗ trợ isfile/readfile")
-        return
-    end
-
-    if not isfile(CONFIG_FILE) then
-        print("Chưa có file config")
-        return
-    end
-
-    local success, err = pcall(function()
-        local data = HttpService:JSONDecode(readfile(CONFIG_FILE))
-
-        if type(data.Selected) == "table" then
-            selected = data.Selected
-        end
-
-        if type(data.Rarities) == "table" then
-            for _, name in ipairs(data.Rarities) do
-                addRarity(name)
-            end
-        end
-
-        if type(data.Running) == "boolean" then
-            running = data.Running
-        end
-    end)
-
-    if success then
-        print("CONFIG LOADED | Running:", running)
-    else
-        warn("LOAD FAILED:", err)
-    end
-end
-
--- LOAD BEFORE CREATING GUI
-loadConfig()
-
--- FIND OWN PLOT
-local function getMyPlot()
-    for _, plot in ipairs(Plots:GetChildren()) do
-        if tonumber(plot:GetAttribute("Owner")) == Player.UserId then
-            return plot
-        end
-    end
-end
-
-local function getBody(block)
-    local body = block:FindFirstChild("Body", true)
-
-    if body and body:IsA("BasePart") then
-        return body
-    end
-
-    for _, obj in ipairs(block:GetDescendants()) do
-        if obj:IsA("BasePart") then
-            return obj
-        end
-    end
-end
-
-local function getPrompt(block)
-    local body = block:FindFirstChild("Body", true)
-
-    if not body then
-        return nil
-    end
-
-    for _, obj in ipairs(body:GetDescendants()) do
-        if obj:IsA("ProximityPrompt")
-            and string.lower(obj.ActionText) == "buy" then
-            return obj
-        end
-    end
-end
-
-local function isSelected(block)
-    local pool = block:GetAttribute("Pool")
-    local rarity = block:GetAttribute("Rarity")
-
-    if pool == "ChristmasBlock" and selected["Christmas"] then
-        return true
-    end
-
-    if rarity and selected[rarity] then
-        return true
-    end
-
-    return false
-end
-
--- REMOVE OLD GUI
 pcall(function()
-    CoreGui:FindFirstChild("LuckyBlockAutoBuy"):Destroy()
+QueueTeleport(
+'loadstring(game:HttpGet("' .. AUTO_EXECUTE_URL .. '"))()'
+)
 end)
+end
 
--- GUI
-local gui = Instance.new("ScreenGui")
-gui.Name = "LuckyBlockAutoBuy"
-gui.ResetOnSpawn = false
-gui.Parent = CoreGui
+local Players = game:GetService("Players")
+local WS = game:GetService("Workspace")
+local Player = Players.LocalPlayer
 
-local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 275, 0, 430)
-main.Position = UDim2.new(0.5, -137, 0.5, -215)
-main.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
-main.BorderSizePixel = 0
-main.Parent = gui
+local Running = true
+local Busy = false
+local Collected = {}
 
-Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "AutoPotionUI"
+Gui.ResetOnSpawn = false
+Gui.Parent = game:GetService("CoreGui")
 
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -40, 0, 35)
-title.Position = UDim2.new(0, 10, 0, 0)
-title.BackgroundTransparency = 1
-title.Text = "AUTO BUY LUCKY BLOCK"
-title.TextColor3 = Color3.new(1, 1, 1)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 14
-title.Parent = main
+local Frame = Instance.new("Frame", Gui)
+Frame.Size = UDim2.fromOffset(230, 115)
+Frame.Position = UDim2.new(0.5, -115, 0.5, -57)
+Frame.BackgroundColor3 = Color3.fromRGB(24,24,30)
+Frame.Active = true
+Frame.Draggable = true
 
-local close = Instance.new("TextButton")
-close.Size = UDim2.new(0, 30, 0, 30)
-close.Position = UDim2.new(1, -35, 0, 3)
-close.Text = "X"
-close.TextColor3 = Color3.new(1, 1, 1)
-close.BackgroundColor3 = Color3.fromRGB(160, 45, 45)
-close.Font = Enum.Font.GothamBold
-close.TextSize = 14
-close.Parent = main
+local Title = Instance.new("TextLabel", Frame)
+Title.Size = UDim2.new(1,-35,0,30)
+Title.Position = UDim2.fromOffset(8,0)
+Title.BackgroundTransparency = 1
+Title.Text = "AUTO POTION"
+Title.TextColor3 = Color3.new(1,1,1)
+Title.TextSize = 15
 
-Instance.new("UICorner", close).CornerRadius = UDim.new(0, 8)
+local Close = Instance.new("TextButton", Frame)
+Close.Size = UDim2.fromOffset(28,26)
+Close.Position = UDim2.new(1,-30,0,2)
+Close.Text = "X"
+Close.BackgroundColor3 = Color3.fromRGB(150,45,45)
+Close.TextColor3 = Color3.new(1,1,1)
 
-local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -20, 0, 25)
-status.Position = UDim2.new(0, 10, 0, 35)
-status.BackgroundTransparency = 1
-status.TextColor3 = Color3.fromRGB(255, 200, 100)
-status.Font = Enum.Font.Gotham
-status.TextSize = 12
-status.Parent = main
+local Toggle = Instance.new("TextButton", Frame)
+Toggle.Size = UDim2.new(1,-16,0,38)
+Toggle.Position = UDim2.fromOffset(8,36)
+Toggle.BackgroundColor3 = Color3.fromRGB(35,130,75)
+Toggle.TextColor3 = Color3.new(1,1,1)
+Toggle.Text = "STOP"
+Toggle.BackgroundColor3 = Color3.fromRGB(150,55,55)
+Toggle.TextSize = 15
 
-local scroll = Instance.new("ScrollingFrame")
-scroll.Size = UDim2.new(1, -20, 0, 260)
-scroll.Position = UDim2.new(0, 10, 0, 65)
-scroll.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
-scroll.BorderSizePixel = 0
-scroll.ScrollBarThickness = 4
-scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-scroll.Parent = main
+local Status = Instance.new("TextLabel", Frame)
+Status.Size = UDim2.new(1,-16,0,25)
+Status.Position = UDim2.fromOffset(8,78)
+Status.BackgroundTransparency = 1
+Status.TextColor3 = Color3.fromRGB(210,210,210)
+Status.Text = "Đang chờ..."
+Status.TextSize = 12
 
-Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 8)
+local function getRoot()
+    local char = Player.Character
+    return char and char:FindFirstChild("HumanoidRootPart")
+end
 
-local layout = Instance.new("UIGridLayout")
-layout.CellSize = UDim2.new(0, 118, 0, 30)
-layout.CellPadding = UDim2.new(0, 5, 0, 5)
-layout.Parent = scroll
+local function findPotion()
+    local folder = WS:FindFirstChild("MapEvents")
+    if not folder then return nil end
 
--- UPDATE STATUS
-local startBtn
-
-local function updateStatus()
-    status.Text = running and "Status: RUNNING" or "Status: STOPPED"
-
-    if startBtn then
-        startBtn.Text = running and "STOP" or "START"
-
-        startBtn.BackgroundColor3 = running
-            and Color3.fromRGB(170, 55, 55)
-            or Color3.fromRGB(35, 145, 75)
+    for _, name in ipairs({"cashPotion","luckPotion"}) do
+        local model = folder:FindFirstChild(name)
+        if model then
+            local part = model:FindFirstChild("belly", true)
+            if part and part:IsA("BasePart") then
+                return model, part, name
+            end
+        end
     end
 end
 
--- REFRESH RARITY BUTTONS
-local function refreshUI()
-    for _, obj in ipairs(scroll:GetChildren()) do
-        if obj:IsA("TextButton") then
-            obj:Destroy()
+local function collect(model, part, name)
+    if Busy or not Running then return end
+    Busy = true
+
+    local root = getRoot()
+    if root and part.Parent then
+        local oldPosition = root.CFrame
+
+        Status.Text = "Đang tới: "..name
+        root.CFrame = part.CFrame + Vector3.new(0, 2, 0)
+
+        task.wait(0.35)
+
+        if root.Parent then
+            root.CFrame = oldPosition
         end
+
+        Status.Text = "Đã thử: "..name
+        Collected[model] = true
     end
 
-    for _, name in ipairs(rarityList) do
-        local btn = Instance.new("TextButton")
-        btn.Text = name .. (selected[name] and " [ON]" or " [OFF]")
-        btn.TextSize = 11
-        btn.Font = Enum.Font.GothamBold
-        btn.TextColor3 = Color3.new(1, 1, 1)
-
-        btn.BackgroundColor3 = selected[name]
-            and Color3.fromRGB(35, 130, 75)
-            or Color3.fromRGB(55, 55, 65)
-
-        btn.Parent = scroll
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-
-        btn.MouseButton1Click:Connect(function()
-            selected[name] = not selected[name]
-            saveConfig()
-            refreshUI()
-        end)
-    end
-
-    task.wait()
-    scroll.CanvasSize = UDim2.new(
-        0, 0, 0, layout.AbsoluteContentSize.Y + 5
-    )
+    task.wait(0.5)
+    Busy = false
 end
 
--- CUSTOM RARITY
-local addBox = Instance.new("TextBox")
-addBox.Size = UDim2.new(0, 165, 0, 30)
-addBox.Position = UDim2.new(0, 10, 0, 335)
-addBox.PlaceholderText = "Custom rarity..."
-addBox.Text = ""
-addBox.TextSize = 12
-addBox.TextColor3 = Color3.new(1, 1, 1)
-addBox.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
-addBox.Parent = main
+Toggle.MouseButton1Click:Connect(function()
+    Running = not Running
+    Toggle.Text = Running and "STOP" or "START"
+    Toggle.BackgroundColor3 = Running
+        and Color3.fromRGB(150,55,55)
+        or Color3.fromRGB(35,130,75)
 
-Instance.new("UICorner", addBox).CornerRadius = UDim.new(0, 6)
-
-local addBtn = Instance.new("TextButton")
-addBtn.Size = UDim2.new(0, 85, 0, 30)
-addBtn.Position = UDim2.new(1, -95, 0, 335)
-addBtn.Text = "ADD"
-addBtn.TextSize = 12
-addBtn.Font = Enum.Font.GothamBold
-addBtn.TextColor3 = Color3.new(1, 1, 1)
-addBtn.BackgroundColor3 = Color3.fromRGB(50, 100, 170)
-addBtn.Parent = main
-
-Instance.new("UICorner", addBtn).CornerRadius = UDim.new(0, 6)
-
-addBtn.MouseButton1Click:Connect(function()
-    local name = addBox.Text:gsub("^%s+", ""):gsub("%s+$", "")
-
-    if name ~= "" then
-        addRarity(name)
-        selected[name] = true
-        addBox.Text = ""
-        saveConfig()
-        refreshUI()
-    end
+    Status.Text = Running and "Đang tìm potion..." or "Đã dừng"
 end)
 
--- START / STOP BUTTON
-startBtn = Instance.new("TextButton")
-startBtn.Size = UDim2.new(1, -20, 0, 35)
-startBtn.Position = UDim2.new(0, 10, 0, 375)
-startBtn.TextSize = 13
-startBtn.Font = Enum.Font.GothamBold
-startBtn.TextColor3 = Color3.new(1, 1, 1)
-startBtn.Parent = main
-
-Instance.new("UICorner", startBtn).CornerRadius = UDim.new(0, 8)
-
-startBtn.MouseButton1Click:Connect(function()
-    running = not running
-
-    -- Save the new START/STOP state immediately
-    saveConfig()
-    updateStatus()
+Close.MouseButton1Click:Connect(function()
+    Running = false
+    Gui:Destroy()
 end)
 
--- X CLOSE: DO NOT CHANGE OR SAVE RUNNING STATE
-close.MouseButton1Click:Connect(function()
-    guiAlive = false
-    gui:Destroy()
-end)
-
-refreshUI()
-updateStatus()
-
--- DRAG UI
-local dragging = false
-local dragStart
-local startPos
-
-title.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-
-        dragging = true
-        dragStart = input.Position
-        startPos = main.Position
-    end
-end)
-
-UIS.InputChanged:Connect(function(input)
-    if dragging and (
-        input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch
-    ) then
-        local delta = input.Position - dragStart
-
-        main.Position = UDim2.new(
-            startPos.X.Scale,
-            startPos.X.Offset + delta.X,
-            startPos.Y.Scale,
-            startPos.Y.Offset + delta.Y
-        )
-    end
-end)
-
-UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = false
-    end
-end)
-
--- DYNAMIC RARITY SCAN
 task.spawn(function()
-    while guiAlive and gui.Parent do
-        local plot = getMyPlot()
-        local conveyor = plot and plot:FindFirstChild("Conveyor")
-        local folder = conveyor and conveyor:FindFirstChild("Blocks")
+    while Gui.Parent do
+        if Running and not Busy then
+            local model, part, name = findPotion()
 
-        if folder then
-            local changed = false
-
-            for _, block in ipairs(folder:GetChildren()) do
-                local rarity = block:GetAttribute("Rarity")
-
-                if rarity and addRarity(rarity) then
-                    changed = true
-                end
-            end
-
-            if changed then
-                saveConfig()
-                refreshUI()
+            if model and not Collected[model] then
+                collect(model, part, name)
+            elseif not model then
+                Status.Text = "Đang chờ potion..."
             end
         end
 
-        task.wait(1)
+        task.wait(0.25)
     end
 end)
-
--- AUTO BUY
-task.spawn(function()
-    while guiAlive and gui.Parent do
-        if running then
-            local plot = getMyPlot()
-            local conveyor = plot and plot:FindFirstChild("Conveyor")
-            local folder = conveyor and conveyor:FindFirstChild("Blocks")
-
-            if folder then
-                for _, block in ipairs(folder:GetChildren()) do
-                    if not running or not guiAlive then
-                        break
-                    end
-
-                    if not processed[block] and isSelected(block) then
-                        local body = getBody(block)
-                        local prompt = getPrompt(block)
-
-                        local character = Player.Character
-                        local hrp = character
-                            and character:FindFirstChild("HumanoidRootPart")
-
-                        if body and prompt and hrp and prompt.Enabled then
-                            pcall(function()
-                                hrp.CFrame = body.CFrame * CFrame.new(0, 0, 2)
-                                task.wait(0.15)
-
-                                if fireproximityprompt then
-                                    fireproximityprompt(
-                                        prompt,
-                                        prompt.HoldDuration
-                                    )
-                                else
-                                    prompt:InputHoldBegin()
-                                    task.wait(prompt.HoldDuration)
-                                    prompt:InputHoldEnd()
-                                end
-                            end)
-
-                            if not prompt.Enabled or not block.Parent then
-                                processed[block] = true
-                            end
-                        end
-                    end
-                end
-            end
-        end
-
-        task.wait(0.1)
-    end
-end)
-
--- CLEANUP + PERIODIC SAVE
-task.spawn(function()
-    while guiAlive and gui.Parent do
-        for block in pairs(processed) do
-            if not block.Parent then
-                processed[block] = nil
-            end
-        end
-
-        -- Do not overwrite Running when X is pressed.
-        saveConfig()
-        task.wait(10)
-    end
-end)
-
-print("AUTO TELEPORT BUY LUCKY BLOCK LOADED")
-print("RESTORED RUNNING STATE:", running)
